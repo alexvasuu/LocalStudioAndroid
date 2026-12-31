@@ -57,12 +57,12 @@ private suspend fun askCompanion(
     }
     messages.put(JSONObject().put("role", "user").put("content", userText))
     val body = JSONObject()
-        .put("model", "openai/gpt-5.4-nano")
+        .put("model", "agnes-2.5-flash")
         .put("messages", messages)
         .put("temperature", 1.0)
         .put("presence_penalty", 0.25)
         .put("max_tokens", 700)
-    val connection = (URL("https://gen.pollinations.ai/v1/chat/completions").openConnection() as HttpURLConnection).apply {
+    val connection = (URL("https://apihub.agnes-ai.com/v1/chat/completions").openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
         readTimeout = 120000
         requestMethod = "POST"
@@ -83,8 +83,8 @@ private suspend fun askCompanion(
                     ?: error.optString("message").takeIf { it.isNotBlank() }.orEmpty()
             } catch (_: Exception) { "" }
             throw IllegalStateException(when (status) {
-                401, 403 -> "API-ключ неверный или не имеет доступа."
-                402 -> "Недостаточно баланса Pollinations для ответа."
+                401, 403 -> "Ключ Agnes AI неверный или не имеет доступа."
+                402 -> "Agnes AI сообщил об ограничении доступа или баланса. Запрос остановлен; ничего не покупай."
                 429 -> "Слишком много запросов. Попробуй чуть позже."
                 else -> "Ошибка чата HTTP $status" + if (safeDetail.isNotBlank()) ": $safeDetail" else ". Подробности технического ответа скрыты."
             })
@@ -123,7 +123,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var videoForIndex by remember { mutableIntStateOf(-1) }
-    var videoModel by remember { mutableStateOf("bytedance/seedance-2.0-fast") }
+    var videoModel by remember { mutableStateOf("agnes-video-2.5-flash") }
     val scope = rememberCoroutineScope()
     val character = characters.firstOrNull { it.name == selected }
     val historyKey = "companion_chat_" + selected + "_" + (character?.look?.hashCode() ?: 0)
@@ -210,14 +210,14 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                 value = apiKey,
                 onValueChange = { apiKey = it.trim() },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Pollinations API-ключ (sk_…)") },
-                placeholder = { Text("Вставь свой ключ") },
+                label = { Text("Бесплатный API-ключ Agnes AI") },
+                placeholder = { Text("Вставь бесплатный ключ Agnes AI") },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation()
             )
             Text(
-                if (apiKey.startsWith("sk_")) "Ключ введён и действует только до закрытия приложения."
-                else "Ключ нужен для ИИ-чата. Он не сохраняется, но запросы могут расходовать баланс Pollinations. Проверь лимит ключа перед использованием.",
+                if (apiKey.isNotBlank()) "Ключ введён и действует только до закрытия приложения."
+                else "Для чата используется бесплатный доступ Agnes AI. Ключ не сохраняется в приложении. Не подключай платный план и не пополняй баланс.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.secondary
             )
