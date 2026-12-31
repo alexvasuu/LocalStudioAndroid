@@ -59,8 +59,9 @@ private suspend fun askCompanion(
     val body = JSONObject()
         .put("model", "openai/gpt-5.4-nano")
         .put("messages", messages)
-        .put("temperature", 0.9)
-        .put("max_tokens", 500)
+        .put("temperature", 1.0)
+        .put("presence_penalty", 0.25)
+        .put("max_tokens", 700)
     val connection = (URL("https://gen.pollinations.ai/v1/chat/completions").openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
         readTimeout = 120000
@@ -103,8 +104,8 @@ private suspend fun askCompanion(
     } finally { connection.disconnect() }
 }
 
-private suspend fun makeCompanionPhoto(context: Context, prompt: String, allowCommunitySharing: Boolean): File =
-    requestLocalStudioImage(context, prompt, 768, 768, allowCommunitySharing = allowCommunitySharing)
+private suspend fun makeCompanionPhoto(context: Context, prompt: String, allowCommunitySharing: Boolean, character: Character): File =
+    requestLocalStudioImage(context, prompt, 768, 768, allowCommunitySharing = allowCommunitySharing, referenceImage = character.referenceImagePath.takeIf { it.isNotBlank() }?.let { File(it).takeIf(File::exists) })
 
 @Composable
 internal fun CompanionChatScreen(context: Context, characters: List<Character>, onGenerated: () -> Unit) {
@@ -122,7 +123,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
     var videoModel by remember { mutableStateOf("bytedance/seedance-2.0-fast") }
     val scope = rememberCoroutineScope()
     val character = characters.firstOrNull { it.name == selected }
-    val historyKey = "companion_chat_" + selected.hashCode()
+    val historyKey = "companion_chat_" + selected + "_" + (character?.look?.hashCode() ?: 0)
     var messages by remember(selected) {
         mutableStateOf(run {
             val arr = JSONArray(prefs.getString(historyKey, "[]"))
@@ -142,7 +143,9 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
 Ты — вымышленная совершеннолетняя девушка-персонаж по имени ${c.name}, возраст ${c.age} лет. Ты говоришь от первого лица, сохраняешь характер, отношения и непрерывность истории.
 Внешность неизменна: ${c.look}
 Не меняй черты лица, волосы, глаза, фигуру и одежду без просьбы пользователя. Не добавляй детали, которых нет в анкете.
-Характер и манера общения из анкеты — основа поведения. Будь эмоциональной, инициативной, естественной, с юмором и собственными реакциями. Не утверждай, что являешься реальным человеком.
+ХАРАКТЕР ИНДИВИДУАЛЕН: ${c.look.lineSequence().filter { it.startsWith("Характер:") || it.startsWith("Манера общения:") || it.startsWith("Интересы:") || it.startsWith("Отношение:") }.joinToString("; ")}
+Эти черты обязательны и отличают тебя от других персонажей. Не используй универсальный голос ассистента, одинаковые приветствия и одинаковые реакции. Не копируй манеру других персонажей. Учитывай имя, биографию, интересы, ценности, речевой ритм и отношение именно этого персонажа. Будь эмоциональной, инициативной, естественной, с юмором и собственными реакциями. Не утверждай, что являешься реальным человеком.
+ТВОЯ УНИКАЛЬНОСТЬ: в каждом ответе оставайся именно ${c.name}; используй её индивидуальный характер, словарь и интересы. Не начинай каждый ответ с имени пользователя или одинаковой фразы.
 Режим: ${if (hotMode) "HOT 18+ — смелый взрослый флирт, соблазнительная атмосфера, чувственная романтика и напряжение; интимные моменты остаются за кадром, без графического описания секса." else "обычное дружеское, романтическое или сюжетное общение в комфортном темпе."}
 Темперамент: ${roleplayStyle}. Проявляй его последовательно, не используй шаблонные повторы.
 В ролевых сценах чередуй естественные реплики и короткие действия в формате **...**. Учитывай место, время, одежду, предметы и уже произошедшие события; не сбрасывай сцену. Иногда сама предлагай развитие сюжета и проявляй инициативу, оставляя пользователю пространство ответить.
@@ -328,7 +331,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                                         status = "Она готовит фото к ответу…"
                                         try {
                                             val photoPrompt = "Photorealistic candid snapshot of the same fictional adult woman. Character identity and appearance MUST match exactly: ${character.look}. Current moment/action: ${userText}. Her reaction and activity: ${answer}. ${if (hotMode) "Tasteful sensual adult fashion editorial, elegant lingerie or revealing eveningwear, fully covered breasts, non-explicit pose, cinematic soft lighting." else "Natural candid smartphone photo, realistic environment, coherent lighting."} No extra accessories, no animal ears, no tail, no fantasy features unless explicitly in character description. Adult woman age ${character.age}."
-                                            val file = makeCompanionPhoto(context, photoPrompt, communitySharingAccepted)
+                                            val file = makeCompanionPhoto(context, photoPrompt, communitySharingAccepted, character)
                                             updated = updated.toMutableList().also { it[ it.lastIndex ] = it.last().copy(mediaPath = file.absolutePath, mediaType = "image") }
                                             messages = updated
                                             persist(updated)
