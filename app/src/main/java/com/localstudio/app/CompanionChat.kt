@@ -59,8 +59,9 @@ private suspend fun askCompanion(
     val body = JSONObject()
         .put("model", "openai/gpt-5.4-nano")
         .put("messages", messages)
-        .put("temperature", 0.9)
-        .put("max_tokens", 500)
+        .put("temperature", 1.0)
+        .put("presence_penalty", 0.25)
+        .put("max_tokens", 700)
     val connection = (URL("https://gen.pollinations.ai/v1/chat/completions").openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
         readTimeout = 120000
@@ -73,12 +74,19 @@ private suspend fun askCompanion(
         connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         val status = connection.responseCode
         if (status !in 200..299) {
-            val detail = (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(400) }
+            val detail = try {
+                (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(400) }
+            } catch (_: Exception) { "" }
+            val safeDetail = try {
+                val error = JSONObject(detail)
+                error.optJSONObject("error")?.optString("message")
+                    ?: error.optString("message").takeIf { it.isNotBlank() }.orEmpty()
+            } catch (_: Exception) { "" }
             throw IllegalStateException(when (status) {
                 401, 403 -> "API-ключ неверный или не имеет доступа."
                 402 -> "Недостаточно баланса Pollinations для ответа."
                 429 -> "Слишком много запросов. Попробуй чуть позже."
-                else -> "Ошибка чата HTTP $status: $detail"
+                else -> "Ошибка чата HTTP $status" + if (safeDetail.isNotBlank()) ": $safeDetail" else ". Подробности технического ответа скрыты."
             })
         }
         val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
@@ -96,29 +104,8 @@ private suspend fun askCompanion(
     } finally { connection.disconnect() }
 }
 
-private suspend fun makeCompanionPhoto(context: Context, prompt: String): File = withContext(Dispatchers.IO) {
-    val encoded = URLEncoder.encode(prompt, "UTF-8")
-    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=768&height=768&nologo=true&private=true&enhance=false")
-    val connection = (endpoint.openConnection() as HttpURLConnection).apply {
-        connectTimeout = 30000
-        readTimeout = 180000
-        setRequestProperty("Accept", "image/*")
-    }
-    try {
-        val status = connection.responseCode
-        if (status !in 200..299) {
-            val detail = (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(300) }
-            throw IllegalStateException("Фото API HTTP $status: $detail")
-        }
-        val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
-            ?: throw IllegalStateException("Сервис не вернул изображение.")
-        val folder = File(context.filesDir, "gallery").apply { mkdirs() }
-        val file = File(folder, "companion_${System.currentTimeMillis()}.jpg")
-        file.outputStream().use { if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it)) throw IllegalStateException("Не удалось сохранить фото.") }
-        bitmap.recycle()
-        file
-    } finally { connection.disconnect() }
-}
+private suspend fun makeCompanionPhoto(context: Context, prompt: String, allowCommunitySharing: Boolean, character: Character): File =
+    requestLocalStudioImage(context, prompt, 768, 768, allowCommunitySharing = allowCommunitySharing, referenceImage = character.referenceImagePath.takeIf { it.isNotBlank() }?.let { File(it).takeIf(File::exists) })
 
 @Composable
 internal fun CompanionChatScreen(context: Context, characters: List<Character>, onGenerated: () -> Unit) {
@@ -126,17 +113,20 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
     var selected by remember(characters) { mutableStateOf(characters.firstOrNull()?.name.orEmpty()) }
     var apiKey by remember { mutableStateOf("") }
     var draft by remember { mutableStateOf("") }
-    var autoPhoto by remember { mutableStateOf(true) }
+    var autoPhoto by remember { mutableStateOf(false) }
+    var communitySharingAccepted by remember { mutableStateOf(prefs.getBoolean("aihorde_sharing_accepted", false)) }
+    var hotMode by remember { mutableStateOf(prefs.getBoolean("companion_hot_mode", false)) }
+    var roleplayStyle by remember { mutableStateOf(prefs.getString("companion_roleplay_style", "Игривый") ?: "Игривый") }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var videoForIndex by remember { mutableIntStateOf(-1) }
     var videoModel by remember { mutableStateOf("bytedance/seedance-2.0-fast") }
     val scope = rememberCoroutineScope()
     val character = characters.firstOrNull { it.name == selected }
-    val historyKey = "companion_chat_" + selected.hashCode()
+    val historyKey = "companion_chat_" + selected + "_" + (character?.look?.hashCode() ?: 0)
     var messages by remember(selected) {
         mutableStateOf(run {
-            val arr = JSONArray(prefs.getString(historyKey, "[]"))
+            val arr = JSONArray(prefs.getString(historyKey, prefs.getString("companion_chat_" + selected.hashCode(), "[]")) ?: "[]")
             List(arr.length()) { i ->
                 val o = arr.getJSONObject(i)
                 CompanionMessage(o.optString("role"), o.optString("text"), o.optString("mediaPath"), o.optString("mediaType"))
@@ -150,10 +140,16 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
         prefs.edit().putString(historyKey, arr.toString()).apply()
     }
     fun personaPrompt(c: Character): String = """
-Ты — виртуальная взрослая девушка-персонаж по имени ${c.name}, возраст ${c.age} лет. Ты ведёшь естественный дружелюбный диалог от первого лица, сохраняешь свой характер и помнишь контекст переписки.
-Точная внешность, которую нельзя менять: ${c.look}
-Не выдумывай новые детали внешности, не меняй цвет волос, глаза, фигуру и одежду без просьбы пользователя. Не добавляй кошачьи уши, хвост, рога, крылья и другие фантазийные элементы, если их явно нет в анкете.
-Будь живой и эмоциональной, но не говори, что являешься реальным человеком. Отвечай естественно, обычно коротко, без канцелярита. Реагируй на конкретные слова пользователя, не повторяй один и тот же шаблон.
+Ты — вымышленная совершеннолетняя девушка-персонаж по имени ${c.name}, возраст ${c.age} лет. Ты говоришь от первого лица, сохраняешь характер, отношения и непрерывность истории.
+Внешность неизменна: ${c.look}
+Не меняй черты лица, волосы, глаза, фигуру и одежду без просьбы пользователя. Не добавляй детали, которых нет в анкете.
+ХАРАКТЕР ИНДИВИДУАЛЕН: ${c.look.lineSequence().filter { it.startsWith("Характер:") || it.startsWith("Манера общения:") || it.startsWith("Интересы:") || it.startsWith("Отношение:") }.joinToString("; ")}
+Эти черты обязательны и отличают тебя от других персонажей. Не используй универсальный голос ассистента, одинаковые приветствия и одинаковые реакции. Не копируй манеру других персонажей. Учитывай имя, биографию, интересы, ценности, речевой ритм и отношение именно этого персонажа. Будь эмоциональной, инициативной, естественной, с юмором и собственными реакциями. Не утверждай, что являешься реальным человеком.
+ТВОЯ УНИКАЛЬНОСТЬ: в каждом ответе оставайся именно ${c.name}; используй её индивидуальный характер, словарь и интересы. Не начинай каждый ответ с имени пользователя или одинаковой фразы.
+Режим: ${if (hotMode) "HOT 18+ — смелый взрослый флирт, соблазнительная атмосфера, чувственная романтика и напряжение; интимные моменты остаются за кадром, без графического описания секса." else "обычное дружеское, романтическое или сюжетное общение в комфортном темпе."}
+Темперамент: ${roleplayStyle}. Проявляй его последовательно, не используй шаблонные повторы.
+В ролевых сценах чередуй естественные реплики и короткие действия в формате **...**. Учитывай место, время, одежду, предметы и уже произошедшие события; не сбрасывай сцену. Иногда сама предлагай развитие сюжета и проявляй инициативу, оставляя пользователю пространство ответить.
+Пиши выразительно, но не растягивай каждую реплику. Реагируй на слова пользователя. Уважай границы: если просят остановиться или сменить тему — сразу переключись. Все романтические персонажи — совершеннолетние.
 """.trimIndent()
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (characters.isEmpty()) {
@@ -174,15 +170,66 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                 }
                 TextButton(onClick = { messages = emptyList(); persist(emptyList()) }, enabled = messages.isNotEmpty()) { Text("Очистить") }
             }
-            if (apiKey.isBlank()) {
-                OutlinedTextField(apiKey, { apiKey = it.trim() }, modifier = Modifier.fillMaxWidth(), label = { Text("Pollinations API-ключ (sk_…)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                Text("Ключ нужен для ИИ-ответов и фото. Он используется только в этой сессии. Создать ключ: enter.pollinations.ai", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("HOT 18+", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text("Смелый флирт, чувственные сцены и взрослая романтика без графического порно.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        }
+                        Switch(checked = hotMode, onCheckedChange = {
+                            hotMode = it
+                            prefs.edit().putBoolean("companion_hot_mode", it).apply()
+                        })
+                    }
+                    var styleExpanded by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { styleExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Темперамент: $roleplayStyle", modifier = Modifier.weight(1f))
+                            Text("⌄")
+                        }
+                        DropdownMenu(expanded = styleExpanded, onDismissRequest = { styleExpanded = false }) {
+                            listOf("Нежный", "Игривый", "Дерзкий", "Романтичный", "Уверенный").forEach { style ->
+                                DropdownMenuItem(text = { Text(style) }, onClick = {
+                                    roleplayStyle = style
+                                    prefs.edit().putString("companion_roleplay_style", style).apply()
+                                    styleExpanded = false
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = apiKey,
+                onValueChange = { apiKey = it.trim() },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Pollinations API-ключ (sk_…)") },
+                placeholder = { Text("Вставь свой ключ") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation()
+            )
+            Text(
+                if (apiKey.startsWith("sk_")) "Ключ введён и действует только до закрытия приложения."
+                else "Ключ нужен для ИИ-чата. Он не сохраняется, но запросы могут расходовать баланс Pollinations. Проверь лимит ключа перед использованием.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = communitySharingAccepted, onCheckedChange = {
+                    communitySharingAccepted = it
+                    prefs.edit().putBoolean("aihorde_sharing_accepted", it).apply()
+                })
+                Text("Разрешаю отправлять запросы и изображения в AI Horde (общедоступная сеть добровольцев).", style = MaterialTheme.typography.bodySmall)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = autoPhoto, onCheckedChange = { autoPhoto = it })
+                Switch(checked = autoPhoto, onCheckedChange = { autoPhoto = it }, enabled = communitySharingAccepted)
                 Column(Modifier.weight(1f)) {
                     Text("Фото к каждому ответу", fontWeight = FontWeight.SemiBold)
-                    Text("Бесплатный классический режим, без API-ключа. Ограничение провайдера — примерно одно фото за 45 секунд на IP.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    Text("Бесплатная очередь добровольцев; время ожидания меняется. Анонимные задания могут быть общедоступны.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 }
             }
             LazyColumn(
@@ -214,7 +261,9 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                             if (message.mediaPath.isNotBlank()) {
                                 val file = File(message.mediaPath)
                                 if (file.exists() && message.mediaType == "image") {
-                                    val bitmap = remember(file.absolutePath) { BitmapFactory.decodeFile(file.absolutePath) }
+                                    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, file.absolutePath) {
+                                        value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
+                                    }
                                     bitmap?.let { Image(it.asImageBitmap(), contentDescription = "Фото из переписки", modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp)) }
                                 } else if (file.exists() && message.mediaType == "video") {
                                     AndroidView(factory = { ctx ->
@@ -278,11 +327,11 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                                     var updated = before + CompanionMessage("assistant", answer)
                                     messages = updated
                                     persist(updated)
-                                    if (autoPhoto) {
+                                    if (autoPhoto && communitySharingAccepted) {
                                         status = "Она готовит фото к ответу…"
                                         try {
-                                            val photoPrompt = "Photorealistic candid snapshot of the same fictional adult woman. Character identity and appearance MUST match exactly: ${character.look}. Current moment/action: ${userText}. Her reaction and activity: ${answer}. Natural candid smartphone photo, realistic environment, coherent lighting. No extra accessories, no animal ears, no tail, no fantasy features unless explicitly in character description. Adult woman age ${character.age}."
-                                            val file = makeCompanionPhoto(context, photoPrompt)
+                                            val photoPrompt = "Photorealistic candid snapshot of the same fictional adult woman. Character identity and appearance MUST match exactly: ${character.look}. Current moment/action: ${userText}. Her reaction and activity: ${answer}. ${if (hotMode) "Tasteful sensual adult fashion editorial, elegant lingerie or revealing eveningwear, fully covered breasts, non-explicit pose, cinematic soft lighting." else "Natural candid smartphone photo, realistic environment, coherent lighting."} No extra accessories, no animal ears, no tail, no fantasy features unless explicitly in character description. Adult woman age ${character.age}."
+                                            val file = makeCompanionPhoto(context, photoPrompt, communitySharingAccepted, character)
                                             updated = updated.toMutableList().also { it[ it.lastIndex ] = it.last().copy(mediaPath = file.absolutePath, mediaType = "image") }
                                             messages = updated
                                             persist(updated)
@@ -311,17 +360,17 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                                 var updated = before + CompanionMessage("assistant", answer)
                                 messages = updated
                                 persist(updated)
-                                if (autoPhoto) {
+                                if (autoPhoto && communitySharingAccepted) {
                                     status = "Она готовит фото к ответу…"
                                     try {
-                                        val photoPrompt = "Photorealistic candid snapshot of the same fictional adult woman. Character identity and appearance MUST match exactly: ${character.look}. Current moment/action: ${userText}. Her reaction and activity: ${answer}. Natural candid smartphone photo, realistic environment, coherent lighting. No extra accessories, no animal ears, no tail, no fantasy features unless explicitly in character description. Adult woman age ${character.age}."
-                                        val file = makeCompanionPhoto(context, photoPrompt)
+                                        val photoPrompt = "Photorealistic candid snapshot of the same fictional adult woman. Character identity and appearance MUST match exactly: ${character.look}. Current moment/action: ${userText}. Her reaction and activity: ${answer}. ${if (hotMode) "Tasteful sensual adult fashion editorial, elegant lingerie or revealing eveningwear, fully covered breasts, non-explicit pose, cinematic soft lighting." else "Natural candid smartphone photo, realistic environment, coherent lighting."} No extra accessories, no animal ears, no tail, no fantasy features unless explicitly in character description. Adult woman age ${character.age}."
+                                        val file = makeCompanionPhoto(context, photoPrompt, communitySharingAccepted, character)
                                         updated = updated.toMutableList().also { it[it.lastIndex] = it.last().copy(mediaPath = file.absolutePath, mediaType = "image") }
                                         messages = updated
                                         persist(updated)
                                         onGenerated()
                                     } catch (e: Exception) { status = "Ответ готов, но фото не создалось: ${e.message}" }
-                                } else status = ""
+                                } else status = if (autoPhoto) "Фото не отправлено: сначала дай согласие на передачу запроса в AI Horde." else ""
                             } catch (e: Exception) { status = e.message ?: "Не удалось получить ответ." }
                             finally { busy = false }
                         }

@@ -1,8 +1,10 @@
 package com.localstudio.app
 
 import android.content.Context
+import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -25,39 +27,169 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
+import org.json.JSONObject
 import kotlin.random.Random
 
-internal suspend fun requestLocalStudioImage(context: Context, prompt: String, width: Int, height: Int, seed: Long = System.currentTimeMillis()): File = withContext(Dispatchers.IO) {
-    val encoded = URLEncoder.encode(prompt, "UTF-8")
-    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height&seed=$seed&nologo=true&private=true&enhance=false")
-    val connection = (endpoint.openConnection() as HttpURLConnection).apply {
+internal suspend fun requestLocalStudioImage(
+    context: Context,
+    prompt: String,
+    width: Int,
+    height: Int,
+    seed: Long = System.currentTimeMillis(),
+    allowCommunitySharing: Boolean = false,
+    referenceImage: File? = null
+): File = withContext(Dispatchers.IO) {
+    require(allowCommunitySharing) {
+        "Сначала разреши отправку запроса в общедоступную сеть AI Horde. Там работают компьютеры добровольцев; анонимные запросы могут быть общедоступны."
+    }
+    val submit = (URL("https://aihorde.net/api/v2/generate/async").openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
-        readTimeout = 180000
+        readTimeout = 60000
+        requestMethod = "POST"
+        doOutput = true
+        setRequestProperty("apikey", "0000000000")
+        setRequestProperty("Client-Agent", "Velora:1.0.2:https://github.com/alexvasuu/LocalStudioAndroid")
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        setRequestProperty("Accept", "application/json")
+    }
+    val params = JSONObject()
+        .put("width", (((width.coerceIn(256, 768) + 32) / 64) * 64).coerceIn(256, 768))
+        .put("height", (((height.coerceIn(256, 768) + 32) / 64) * 64).coerceIn(256, 768))
+        .put("steps", 30)
+        .put("seed", seed.toString())
+        .put("cfg_scale", 7.5)
+        .put("n", 1)
+    val request = JSONObject()
+        .put("prompt", "$prompt ### blurry, low quality, deformed anatomy, extra fingers, watermark, inconsistent face, different person")
+        .put("params", params)
+        .put("nsfw", false)
+        .put("censor_nsfw", true)
+        .put("r2", true)
+        .put("shared", true)
+    referenceImage?.takeIf { it.exists() && it.length() > 0 }?.let { reference ->
+        val sourceBitmap = BitmapFactory.decodeFile(reference.absolutePath)
+            ?: throw IllegalStateException("Не удалось открыть референс персонажа.")
+        val encoded = try {
+            val output = java.io.ByteArrayOutputStream()
+            if (!sourceBitmap.compress(Bitmap.CompressFormat.WEBP, 90, output)) {
+                throw IllegalStateException("Не удалось подготовить референс персонажа.")
+            }
+            Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+        } finally {
+            sourceBitmap.recycle()
+        }
+        request.put("source_image", encoded)
+        request.put("source_processing", "img2img")
+        params.put("denoising_strength", 0.42)
+    }
+    val requestId: String
+    try {
+        submit.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
+        val status = submit.responseCode
+        val body = (if (status in 200..299) submit.inputStream else submit.errorStream)
+            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (status !in 200..299) {
+            val apiMessage = try { JSONObject(body).optString("message").take(180) } catch (_: Exception) { "" }
+            throw IllegalStateException(when (status) {
+                400 -> "AI Horde отклонил параметры запроса (HTTP 400). ${apiMessage.ifBlank { "Попробуй изменить описание или размер." }}"
+                401, 403 -> "AI Horde отклонил анонимный доступ (HTTP $status)."
+                429 -> "AI Horde временно ограничил запросы. Подожди и попробуй позже."
+                in 500..599 -> "Сеть AI Horde временно недоступна (HTTP $status)."
+                else -> "Ошибка AI Horde HTTP $status."
+            })
+        }
+        requestId = JSONObject(body).optString("id")
+        if (requestId.isBlank()) throw IllegalStateException("AI Horde не вернул номер задания.")
+    } finally {
+        submit.disconnect()
+    }
+
+    var completed = false
+    var lastQueuePosition = -1
+    for (attempt in 0 until 180) {
+        delay(4000)
+        val check = (URL("https://aihorde.net/api/v2/generate/check/$requestId").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 20000
+            requestMethod = "GET"
+            setRequestProperty("Client-Agent", "Velora:1.0.2:https://github.com/alexvasuu/LocalStudioAndroid")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val status = check.responseCode
+            val body = (if (status in 200..299) check.inputStream else check.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) throw IllegalStateException("Не удалось проверить очередь AI Horde (HTTP $status).")
+            val json = JSONObject(body)
+            completed = json.optBoolean("done", false)
+            lastQueuePosition = json.optInt("queue_position", lastQueuePosition)
+            if (json.optBoolean("faulted", false)) {
+                throw IllegalStateException("Добровольный сервер не смог выполнить генерацию. Попробуй ещё раз.")
+            }
+        } finally {
+            check.disconnect()
+        }
+        if (completed) break
+    }
+    if (!completed) {
+        throw IllegalStateException(
+            if (lastQueuePosition >= 0) "Очередь AI Horde слишком длинная. Позиция в очереди: $lastQueuePosition. Попробуй позже."
+            else "AI Horde не успел выполнить задание за 12 минут. Попробуй позже."
+        )
+    }
+
+    val resultConnection = (URL("https://aihorde.net/api/v2/generate/status/$requestId").openConnection() as HttpURLConnection).apply {
+        connectTimeout = 15000
+        readTimeout = 30000
         requestMethod = "GET"
-        setRequestProperty("User-Agent", "LocalStudioAndroid/0.4")
+        setRequestProperty("Client-Agent", "Velora:1.0.2:https://github.com/alexvasuu/LocalStudioAndroid")
+        setRequestProperty("Accept", "application/json")
+    }
+    val imageUrl: String
+    try {
+        val status = resultConnection.responseCode
+        val body = (if (status in 200..299) resultConnection.inputStream else resultConnection.errorStream)
+            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (status !in 200..299) throw IllegalStateException("Не удалось получить результат AI Horde (HTTP $status).")
+        val generations = JSONObject(body).optJSONArray("generations")
+        imageUrl = generations?.optJSONObject(0)?.optString("img").orEmpty()
+        if (imageUrl.isBlank()) throw IllegalStateException("AI Horde завершил задание, но не вернул ссылку на изображение.")
+    } finally {
+        resultConnection.disconnect()
+    }
+
+    val imageConnection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 20000
+        readTimeout = 60000
+        requestMethod = "GET"
+        setRequestProperty("Accept", "image/*")
     }
     try {
-        val status = connection.responseCode
-        if (status !in 200..299) {
-            val message = when (status) {
-                402 -> "HTTP 402: бесплатный доступ сейчас недоступен или сервис требует оплату. Это ограничение внешнего сервиса — повторные запросы его не снимут. Попробуй позже."
-                429 -> "HTTP 429: слишком много запросов. Подожди около минуты и попробуй снова."
-                in 500..599 -> "Сервис временно неисправен (HTTP $status). Попробуй позже."
-                else -> "Сервис вернул ошибку HTTP $status."
+        val status = imageConnection.responseCode
+        if (status !in 200..299) throw IllegalStateException("Не удалось скачать изображение с сервера AI Horde (HTTP $status).")
+        val contentType = imageConnection.contentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
+        if (contentType.isNotBlank() && !contentType.startsWith("image/")) {
+            throw IllegalStateException("AI Horde вернул не изображение (тип $contentType).")
+        }
+        val bytes = imageConnection.inputStream.use { it.readBytes() }
+        if (bytes.isEmpty()) throw IllegalStateException("AI Horde вернул пустой файл.")
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: throw IllegalStateException("Полученный файл не удалось декодировать как изображение.")
+        try {
+            val folder = File(context.filesDir, "gallery").apply { mkdirs() }
+            val output = File(folder, "velora_" + System.currentTimeMillis() + ".jpg")
+            output.outputStream().use { stream ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
+                    throw IllegalStateException("Не удалось сохранить изображение.")
+                }
             }
-            throw IllegalStateException(message)
+            output
+        } finally {
+            bitmap.recycle()
         }
-        val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
-            ?: throw IllegalStateException("Сервис не вернул корректное изображение.")
-        val folder = File(context.filesDir, "gallery").apply { mkdirs() }
-        val output = File(folder, "localstudio_${System.currentTimeMillis()}.jpg")
-        output.outputStream().use { stream ->
-            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) throw IllegalStateException("Не удалось сохранить файл.")
-        }
-        bitmap.recycle()
-        output
-    } finally { connection.disconnect() }
+    } finally {
+        imageConnection.disconnect()
+    }
 }
 
 internal fun localStudioGallery(context: Context): List<File> =
@@ -75,8 +207,9 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var previews by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
-    var imageCount by remember { mutableIntStateOf(4) }
+    var imageCount by remember { mutableIntStateOf(1) }
     var showPromptDetails by remember { mutableStateOf(false) }
+    var communitySharingAccepted by remember { mutableStateOf(context.getSharedPreferences("local_studio", Context.MODE_PRIVATE).getBoolean("aihorde_sharing_accepted", false)) }
     val size = when (aspect) {
         "Квадрат 1:1" -> 768 to 768
         "Пейзаж 4:3" -> 768 to 576
@@ -122,7 +255,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                 SimpleChoice("Освещение", light, listOf("Мягкий студийный свет", "Золотой час", "Неоновый свет", "Дневной свет", "Драматичный свет")) { light = it }
                 OutlinedTextField(negative, { negative = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Негативный запрос") })
                 if (selectedCharacter != null) {
-                    Text("Выбран персонаж: ${selectedCharacter.name}. Для максимально точного сходства нужен референс — один текст не гарантирует одинаковую внешность между генерациями.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    Text("Выбран персонаж: ${selectedCharacter.name}. Для сохранения лица используется сохранённый референс персонажа в режиме img2img. Это повышает сходство, но не гарантирует пиксельную идентичность.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 }
                 Button(onClick = {
                     running = true
@@ -132,13 +265,9 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                         try {
                             val generated = mutableListOf<Bitmap>()
                             repeat(imageCount) { index ->
-                                if (index > 0) {
-                                    status = "Бесплатный сервис ограничивает частоту запросов. Следующее фото через 46 секунд…"
-                                    delay(46000)
-                                }
-                                status = "Генерирую фото ${index + 1} из $imageCount…"
+                                status = "Отправляю фото ${index + 1} из $imageCount в очередь AI Horde…"
                                 val variationPrompt = "$fullPrompt\nВАРИАНТ КАДРА ${index + 1}: сохрани все черты персонажа и требования сцены, измени только естественный ракурс камеры, небольшую вариацию позы и момент съёмки. Не меняй внешность, одежду или место."
-                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000))
+                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted, referenceImage = selectedCharacter?.referenceImagePath?.takeIf { it.isNotBlank() }?.let { File(it).takeIf(File::exists) })
                                 val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
                                 if (bitmap != null) generated.add(bitmap)
                                 previews = generated.toList()
@@ -150,7 +279,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                             onGenerated()
                         } finally { running = false }
                     }
-                }, modifier = Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && !running) {
+                }, modifier = Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && !running && communitySharingAccepted) {
                     if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Default.AutoAwesome, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
@@ -167,8 +296,8 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
         }
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(14.dp)) {
-                Text("Бесплатный режим", fontWeight = FontWeight.Bold)
-                Text("Нужен интернет. Текст запроса отправляется внешнему сервису Pollinations. Бесплатный классический режим ограничен примерно одним изображением за 45 секунд и размером до 768 px; стабильность не гарантируется. Файлы результата хранятся на телефоне.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Бесплатная очередь AI Horde", fontWeight = FontWeight.Bold)
+                Text("Работа зависит от добровольных серверов: ожидание может быть долгим, а доступность моделей меняется. Результаты сохраняются на телефоне. Анонимные задания могут быть общедоступны.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -194,16 +323,19 @@ private fun SimpleChoice(label: String, selected: String, options: List<String>,
 @Composable
 internal fun LocalStudioGallery(context: Context, files: List<File>, onRefresh: () -> Unit) {
     if (files.isEmpty()) {
-        Text("Галерея пока пуста. Создай первое изображение во вкладке «Студия».")
+        Text("Галерея пока пуста. Создай первое изображение во вкладке «Фотостудия».")
     } else {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             files.forEach { file ->
-                val bitmap = remember(file.absolutePath, file.lastModified()) { BitmapFactory.decodeFile(file.absolutePath) }
+                val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath, file.lastModified()) {
+                    value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
+                }
+                val loadedBitmap = bitmap
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (file.extension.equals("mp4", ignoreCase = true)) {
                             androidx.compose.ui.viewinterop.AndroidView(factory = { ctx -> android.widget.VideoView(ctx).apply { setVideoURI(android.net.Uri.fromFile(file)); setMediaController(android.widget.MediaController(ctx).also { c -> c.setAnchorView(this) }) } }, modifier = Modifier.fillMaxWidth().height(240.dp))
-                        } else if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = file.name, modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp))
+                        } else if (loadedBitmap != null) Image(loadedBitmap.asImageBitmap(), contentDescription = file.name, modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp))
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Text(file.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                             IconButton(onClick = { file.delete(); onRefresh() }) { Icon(Icons.Default.Delete, contentDescription = "Удалить") }

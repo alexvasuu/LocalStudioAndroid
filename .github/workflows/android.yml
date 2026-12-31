@@ -1,10 +1,13 @@
 name: Android APK
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "feature/character-management" ]
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,8 +30,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: Local Studio — последняя APK
-          body: Автоматическая последняя сборка Local Studio. Скачивайте файл .apk напрямую — архив распаковывать не нужно.
+          name: Velora — последняя APK
+          body: Автоматическая последняя сборка Velora. Скачивайте файл .apk напрямую — архив распаковывать не нужно.
           files: app/build/outputs/apk/debug/*.apk
           make_latest: true
           fail_on_unmatched_files: true
+      - name: Attach APK as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: velora-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
