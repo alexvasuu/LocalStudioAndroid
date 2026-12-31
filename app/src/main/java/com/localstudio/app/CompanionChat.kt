@@ -73,12 +73,19 @@ private suspend fun askCompanion(
         connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         val status = connection.responseCode
         if (status !in 200..299) {
-            val detail = (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(400) }
+            val detail = try {
+                (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(400) }
+            } catch (_: Exception) { "" }
+            val safeDetail = try {
+                val error = JSONObject(detail)
+                error.optJSONObject("error")?.optString("message")
+                    ?: error.optString("message").takeIf { it.isNotBlank() }.orEmpty()
+            } catch (_: Exception) { "" }
             throw IllegalStateException(when (status) {
                 401, 403 -> "API-ключ неверный или не имеет доступа."
                 402 -> "Недостаточно баланса Pollinations для ответа."
                 429 -> "Слишком много запросов. Попробуй чуть позже."
-                else -> "Ошибка чата HTTP $status: $detail"
+                else -> "Ошибка чата HTTP $status" + if (safeDetail.isNotBlank()) ": $safeDetail" else ". Подробности технического ответа скрыты."
             })
         }
         val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
