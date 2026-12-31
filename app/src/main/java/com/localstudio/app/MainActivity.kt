@@ -284,7 +284,7 @@ private fun SettingsScreen() {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(18.dp)) {
                 Text("Версия", fontWeight = FontWeight.Bold)
-                Text("Local Studio 0.7.2 • Android 8.0+", color = Muted)
+                Text("Local Studio 0.7.3 • Android 8.0+", color = Muted)
             }
         }
     }
