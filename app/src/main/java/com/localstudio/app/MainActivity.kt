@@ -62,12 +62,12 @@ class MainActivity : ComponentActivity() {
                         val array = JSONArray(prefs.getString("characters", "[]"))
                         List(array.length()) { i ->
                             val item = array.getJSONObject(i)
-                            Character(item.optString("name"), item.optString("age"), item.optString("look"))
+                            Character(item.optString("name"), item.optString("age"), item.optString("look"), item.optBoolean("adultConfirmed", false))
                         }
                     },
                     saveCharacters = { list ->
                         val array = JSONArray()
-                        list.forEach { c -> array.put(JSONObject().put("name", c.name).put("age", c.age).put("look", c.look)) }
+                        list.forEach { c -> array.put(JSONObject().put("name", c.name).put("age", c.age).put("look", c.look).put("adultConfirmed", c.adultConfirmed)) }
                         prefs.edit().putString("characters", array.toString()).apply()
                     },
                     loadPrompt = { prefs.getString("last_prompt", "") ?: "" },
@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-internal data class Character(val name: String, val age: String, val look: String)
+internal data class Character(val name: String, val age: String, val look: String, val adultConfirmed: Boolean = false)
 
 @Composable
 private fun StudioApp(
@@ -341,6 +341,8 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
     var interests by remember { mutableStateOf(oldValue("Интересы", "Музыка, прогулки, кино")) }
     var relationship by remember { mutableStateOf(oldValue("Отношение", "Дружелюбное знакомство")) }
     var previewMode by remember { mutableStateOf(false) }
+    var adultSlider by remember { mutableFloatStateOf(if (initial?.adultConfirmed == true) 1f else 0f) }
+    var adultConfirmed by remember { mutableStateOf(initial?.adultConfirmed == true) }
     val bodyValues = listOf("Грудь" to chestSize, "Ягодицы" to glutes, "Бёдра" to thighs, "Талия" to waist, "Ширина таза" to hips, "Живот" to belly)
     val description = listOf(
         "Кожа: $skin", "Цвет волос: $hairColor", "Причёска: $hairstyle", "Глаза: $eyes", "Лицо: $face", "Рост: ${height.toInt()}",
@@ -354,6 +356,19 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
             Column(Modifier.fillMaxWidth().heightIn(max = 590.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 if (previewMode) {
                     Text("Предварительный просмотр", color = Pink, fontWeight = FontWeight.Bold)
+                    Text("Подтверди, что персонаж — вымышленный взрослый человек 18 лет или старше.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Text(if (adultConfirmed) "Совершеннолетие подтверждено" else "Передвинь ползунок до конца для подтверждения 18+.", color = if (adultConfirmed) Accent else Muted, fontWeight = FontWeight.SemiBold)
+                    Slider(
+                        value = adultSlider,
+                        onValueChange = {
+                            adultSlider = it
+                            adultConfirmed = it >= 0.99f && (age.toIntOrNull() ?: 0) >= 18
+                        },
+                        valueRange = 0f..1f,
+                        steps = 19,
+                        enabled = (age.toIntOrNull() ?: 0) >= 18
+                    )
+                    Text("Это подтверждение включает только доступные взрослые настройки приложения и не снимает ограничения выбранного сервиса генерации.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     Text("Сначала можно проверить силуэт, а затем сгенерировать настоящий пробный образ по описанию персонажа. Генерация требует интернета.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     BodyPreview(skin, chestSize, waist, hips, glutes, thighs, belly)
                     Button(onClick = {
@@ -382,7 +397,11 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
                 } else {
                     Text("Основное", color = Pink, fontWeight = FontWeight.Bold)
                     OutlinedTextField(name, { name = it }, label = { Text("Имя персонажа") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(age, { age = it.filter(Char::isDigit).take(3) }, label = { Text("Возраст (18+)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(age, { value ->
+                        age = value.filter(Char::isDigit).take(3)
+                        adultConfirmed = false
+                        adultSlider = 0f
+                    }, label = { Text("Возраст (18+)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Divider()
                     Text("Внешность", color = Pink, fontWeight = FontWeight.Bold)
                     CharacterChoice("Оттенок кожи", skin, listOf("Очень светлая", "Светлая", "Светло-смуглая", "Оливковая", "Смуглая", "Тёмная")) { skin = it }
@@ -427,7 +446,7 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
             }
         },
         confirmButton = {
-            if (previewMode) TextButton(enabled = name.isNotBlank() && (age.toIntOrNull() ?: 0) >= 18, onClick = { onCreate(Character(name.trim(), age, description)) }) { Text("Всё верно — сохранить") }
+            if (previewMode) TextButton(enabled = name.isNotBlank() && (age.toIntOrNull() ?: 0) >= 18 && adultConfirmed, onClick = { onCreate(Character(name.trim(), age, description, adultConfirmed)) }) { Text("Всё верно — сохранить") }
             else TextButton(enabled = name.isNotBlank() && (age.toIntOrNull() ?: 0) >= 18, onClick = { previewMode = true }) { Text("Проверить персонажа") }
         },
         dismissButton = {
