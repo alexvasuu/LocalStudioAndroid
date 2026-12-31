@@ -104,10 +104,11 @@ private fun StudioApp(
         bottomBar = {
             NavigationBar(containerColor = Panel) {
                 NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Чат") })
-                NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Персонажи") })
-                NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.Collections, null) }, label = { Text("Галерея") })
-                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Видео") })
-                NavigationBarItem(selected = tab == 4, onClick = { tab = 4 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Настройки") })
+                NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.CameraAlt, null) }, label = { Text("Студия") })
+                NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Персонажи") })
+                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.Collections, null) }, label = { Text("Галерея") })
+                NavigationBarItem(selected = tab == 4, onClick = { tab = 4 }, icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Видео") })
+                NavigationBarItem(selected = tab == 5, onClick = { tab = 5 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Настройки") })
             }
         }
     ) { padding ->
@@ -123,16 +124,17 @@ private fun StudioApp(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Text(listOf("Твой чат", "Мои персонажи", "Галерея", "Видеостудия", "Настройки")[tab], style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(listOf("Твой чат", "Фотостудия", "Мои персонажи", "Галерея", "Видеостудия", "Настройки")[tab], style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(14.dp))
             when (tab) {
                 0 -> CompanionChatScreen(context, characters, onGenerated = { gallery = localStudioGallery(context) })
-                1 -> CharactersScreen(characters, onCreate = { showCreate = true }, onEdit = { editingCharacter = it }, onDelete = { target ->
+                1 -> ImageStudioScreen(context, characters, loadPrompt(), savePrompt, onGenerated = { gallery = localStudioGallery(context) })
+                2 -> CharactersScreen(characters, onCreate = { showCreate = true }, onEdit = { editingCharacter = it }, onDelete = { target ->
                     characters = characters.filterNot { it == target }
                     saveCharacters(characters)
                 })
-                2 -> LocalStudioGallery(context, gallery, onRefresh = { gallery = localStudioGallery(context) })
-                3 -> VideoStudioScreen(context, loadPrompt(), onGenerated = { gallery = localStudioGallery(context) })
+                3 -> LocalStudioGallery(context, gallery, onRefresh = { gallery = localStudioGallery(context) })
+                4 -> VideoStudioScreen(context, loadPrompt(), onGenerated = { gallery = localStudioGallery(context) })
                 else -> SettingsScreen()
             }
         }
@@ -198,7 +200,7 @@ private fun StudioScreen(onCreate: () -> Unit, characterCount: Int, initialPromp
                 OutlinedTextField(negative, { negative = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Что исключить") }, minLines = 2)
                 Button(onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Local Studio prompt", "$prompt\nНегативный запрос: $negative"))
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Velora prompt", "$prompt\nНегативный запрос: $negative"))
                 }, modifier = Modifier.fillMaxWidth(), enabled = description.isNotBlank()) {
                     Icon(Icons.Default.ContentCopy, null)
                     Spacer(Modifier.width(8.dp))
@@ -307,7 +309,7 @@ private fun SettingsScreen() {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(18.dp)) {
                 Text("Версия", fontWeight = FontWeight.Bold)
-                Text("Velora 0.7.3 • Android 8.0+", color = Muted)
+                Text("Velora 1.0.0 • Android 8.0+", color = Muted)
             }
         }
     }
