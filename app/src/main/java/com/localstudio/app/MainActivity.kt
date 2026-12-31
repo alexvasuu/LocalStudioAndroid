@@ -1,5 +1,8 @@
 package com.localstudio.app
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,27 +17,31 @@ import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val Ink = Color(0xFF171522)
-private val Panel = Color(0xFF242131)
-private val Accent = Color(0xFFB69CFF)
-private val Muted = Color(0xFFAAA5BA)
+private val Ink = Color(0xFF100D19)
+private val Panel = Color(0xFF211A2D)
+private val Accent = Color(0xFFD49AFF)
+private val Pink = Color(0xFFFF70C8)
+private val Muted = Color(0xFFB8ADC5)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("local_studio", MODE_PRIVATE)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Ink, surface = Panel, onBackground = Color.White, onSurface = Color.White)) {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Accent, secondary = Pink, background = Ink, surface = Panel, onBackground = Color.White, onSurface = Color.White)) {
                 StudioApp(
                     loadCharacters = {
                         val array = JSONArray(prefs.getString("characters", "[]"))
@@ -47,7 +54,9 @@ class MainActivity : ComponentActivity() {
                         val array = JSONArray()
                         list.forEach { c -> array.put(JSONObject().put("name", c.name).put("age", c.age).put("look", c.look)) }
                         prefs.edit().putString("characters", array.toString()).apply()
-                    }
+                    },
+                    loadPrompt = { prefs.getString("last_prompt", "") ?: "" },
+                    savePrompt = { prefs.edit().putString("last_prompt", it).apply() }
                 )
             }
         }
@@ -57,7 +66,12 @@ class MainActivity : ComponentActivity() {
 private data class Character(val name: String, val age: String, val look: String)
 
 @Composable
-private fun StudioApp(loadCharacters: () -> List<Character>, saveCharacters: (List<Character>) -> Unit) {
+private fun StudioApp(
+    loadCharacters: () -> List<Character>,
+    saveCharacters: (List<Character>) -> Unit,
+    loadPrompt: () -> String,
+    savePrompt: (String) -> Unit
+) {
     var tab by remember { mutableIntStateOf(0) }
     var characters by remember { mutableStateOf(loadCharacters()) }
     var showCreate by remember { mutableStateOf(false) }
@@ -72,15 +86,24 @@ private fun StudioApp(loadCharacters: () -> List<Character>, saveCharacters: (Li
             }
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
-            Spacer(Modifier.height(22.dp))
-            Text("LOCAL STUDIO", color = Accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-            Text(listOf("Твоя творческая студия", "Мои персонажи", "Галерея", "Настройки")[tab], style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
             Spacer(Modifier.height(18.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(42.dp).background(Accent.copy(alpha = .18f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.CameraAlt, null, tint = Pink, modifier = Modifier.size(24.dp))
+                }
+                Column {
+                    Text("LOCAL STUDIO", color = Accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Black)
+                    Text("CREATE • STYLE • SAVE", color = Muted, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(listOf("Твоя творческая студия", "Мои персонажи", "Галерея", "Настройки")[tab], style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(14.dp))
             when (tab) {
-                0 -> StudioScreen(onCreate = { showCreate = true }, characterCount = characters.size)
+                0 -> StudioScreen(onCreate = { showCreate = true }, characterCount = characters.size, initialPrompt = loadPrompt(), onSavePrompt = savePrompt)
                 1 -> CharactersScreen(characters, onCreate = { showCreate = true })
-                2 -> EmptyState("Галерея пока пуста", "Здесь будут храниться созданные изображения. Генератор ещё не подключён.")
+                2 -> EmptyState("Галерея пока пуста", "Импорт и хранение готовых изображений добавим следующим этапом. Встроенная AI-модель пока не подключена.")
                 else -> SettingsScreen()
             }
         }
@@ -96,26 +119,68 @@ private fun StudioApp(loadCharacters: () -> List<Character>, saveCharacters: (Li
 }
 
 @Composable
-private fun StudioScreen(onCreate: () -> Unit, characterCount: Int) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
-            Column(Modifier.padding(20.dp)) {
-                Text("Создавай собственные образы", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                Text("Сохраняй вымышленных совершеннолетних персонажей и собирай для них описания внешности и стиля.", color = Muted)
-                Spacer(Modifier.height(18.dp))
-                Button(onClick = onCreate, modifier = Modifier.fillMaxWidth()) { Text("＋  Создать персонажа") }
+private fun StudioScreen(onCreate: () -> Unit, characterCount: Int, initialPrompt: String, onSavePrompt: (String) -> Unit) {
+    val context = LocalContext.current
+    var description by remember { mutableStateOf(initialPrompt) }
+    var style by remember { mutableStateOf("Фотореализм") }
+    var framing by remember { mutableStateOf("Портрет 3:4") }
+    var lighting by remember { mutableStateOf("Мягкий студийный свет") }
+    var negative by remember { mutableStateOf("размыто, низкое качество, лишние пальцы, деформированные руки, водяные знаки") }
+    val prompt = remember(description, style, framing, lighting) {
+        listOf(description.trim(), "Стиль: $style", "Кадр: $framing", "Освещение: $lighting", "Высокая детализация, естественная анатомия, качественная композиция").filter { it.isNotBlank() }.joinToString(", ")
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.AutoAwesome, null, tint = Pink)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Конструктор изображения", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                }
+                Text("Собери подробное техническое задание для генератора. Черновик сохраняется на телефоне.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(description, { description = it; onSavePrompt(it) }, modifier = Modifier.fillMaxWidth(), label = { Text("Опиши желаемое изображение") }, minLines = 4, placeholder = { Text("Например: вымышленная взрослая модель, образ, одежда, поза, фон…") })
+                ChoiceField("Стиль", style, listOf("Фотореализм", "Кинематографичный", "3D-рендер", "Иллюстрация", "Аниме")) { style = it }
+                ChoiceField("Формат", framing, listOf("Портрет 3:4", "Квадрат 1:1", "Пейзаж 4:3", "Широкий 16:9")) { framing = it }
+                ChoiceField("Свет", lighting, listOf("Мягкий студийный свет", "Золотой час", "Неоновый свет", "Естественный дневной", "Драматичный свет")) { lighting = it }
+                OutlinedTextField(negative, { negative = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Что исключить") }, minLines = 2)
+                Button(onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Local Studio prompt", "$prompt\nНегативный запрос: $negative"))
+                }, modifier = Modifier.fillMaxWidth(), enabled = description.isNotBlank()) {
+                    Icon(Icons.Default.ContentCopy, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Скопировать готовый промпт")
+                }
+                OutlinedButton(onClick = { description = ""; onSavePrompt("") }, modifier = Modifier.fillMaxWidth()) { Text("Очистить описание") }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatCard("Персонажи", characterCount.toString(), Modifier.weight(1f))
-            StatCard("Генератор", "Не подключён", Modifier.weight(1f))
+            StatCard("Версия", "0.2.0", Modifier.weight(1f))
         }
-        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
-            Column(Modifier.padding(18.dp)) {
-                Text("Следующий этап", fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Text("Подключение локальной модели генерации изображений. Сейчас это оболочка и менеджер персонажей, а не AI-генератор.", color = Muted)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.padding(14.dp)) {
+                Text("Важно о генерации", fontWeight = FontWeight.Bold, color = Pink)
+                Text("Это рабочий конструктор промптов, а не встроенная генерация картинок. Для настоящего создания изображений нужно отдельно встроить модель и проверить, потянет ли её телефон. Ничего не отправляется в облако.", color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChoiceField(title: String, selected: String, options: List<String>, onSelected: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Column {
+        Text(title, color = Muted, style = MaterialTheme.typography.labelMedium)
+        Box {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(selected, modifier = Modifier.weight(1f))
+                Text("⌄")
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                options.forEach { option ->
+                    DropdownMenuItem(text = { Text(option) }, onClick = { onSelected(option); expanded = false })
+                }
             }
         }
     }
@@ -124,9 +189,9 @@ private fun StudioScreen(onCreate: () -> Unit, characterCount: Int) {
 @Composable
 private fun StatCard(title: String, value: String, modifier: Modifier = Modifier) {
     Card(modifier, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(14.dp)) {
             Text(title, color = Muted)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(value, fontWeight = FontWeight.Bold)
         }
     }
@@ -162,13 +227,13 @@ private fun SettingsScreen() {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(18.dp)) {
                 Text("Хранение данных", fontWeight = FontWeight.Bold)
-                Text("Персонажи сохраняются локально на устройстве. Сервер и аккаунт не требуются.", color = Muted)
+                Text("Профили персонажей и черновик промпта сохраняются локально на устройстве. Сервер и аккаунт не требуются.", color = Muted)
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(18.dp)) {
                 Text("Версия", fontWeight = FontWeight.Bold)
-                Text("Local Studio 0.1.0 • Android 8.0+", color = Muted)
+                Text("Local Studio 0.2.0 • Android 8.0+", color = Muted)
             }
         }
     }
