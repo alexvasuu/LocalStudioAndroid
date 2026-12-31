@@ -71,9 +71,10 @@ internal suspend fun generateLocalStudioVideo(
             } catch (_: Exception) { "" }
             throw IllegalStateException(when (status) {
                 401, 403 -> "Agnes AI отклонил ключ. Проверь бесплатный API-ключ."
-                402 -> "Провайдер сообщил о платном доступе или нулевом балансе. Запрос остановлен; ничего не покупай."
-                429 -> "Достигнут бесплатный лимит запросов Agnes AI. Подожди сброса лимита."
+                402 -> "Agnes AI требует баланс или платный доступ (HTTP 402). Несмотря на временную акцию, этот аккаунт сейчас не получил бесплатную генерацию. Ничего не покупай: Velora остановила запрос."
+                429 -> "Agnes AI ограничил частоту запросов (HTTP 429). Подожди и попробуй позже."
                 400, 422 -> "Agnes AI отклонил параметры видео: " + detail.ifBlank { "проверь описание и длительность." }
+                503 -> "Очередь видеогенерации Agnes AI переполнена (HTTP 503). Попробуй позже."
                 in 500..599 -> "Сервис Agnes AI временно недоступен (HTTP $status)."
                 else -> "Ошибка Agnes AI HTTP $status."
             })
@@ -92,17 +93,22 @@ internal suspend fun generateLocalStudioVideo(
             val pollBody = (if (pollStatus in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (pollStatus !in 200..299) {
-                if (pollStatus == 429) {
+                if (pollStatus == 429 || pollStatus == 503) {
                     connection.disconnect()
-                    delay(3000)
+                    delay(5000)
                     continue
                 }
-                throw IllegalStateException("Не удалось проверить статус видео Agnes AI (HTTP $pollStatus).")
+                val detail = try { JSONObject(pollBody).optString("message") } catch (_: Exception) { "" }
+                throw IllegalStateException(when (pollStatus) {
+                    401, 403 -> "Agnes AI отклонил ключ при проверке видео."
+                    402 -> "Agnes AI требует баланс или платный доступ даже для проверки задания. Ничего не покупай."
+                    else -> "Не удалось проверить статус видео Agnes AI (HTTP $pollStatus)." + if (detail.isNotBlank()) " $detail" else ""
+                })
             }
             val state = try { JSONObject(pollBody) } catch (_: Exception) { JSONObject() }
             when (state.optString("status").lowercase()) {
                 "completed", "succeeded", "success" -> {
-                    videoUrl = state.optString("url")
+                    videoUrl = state.optString("url").ifBlank { state.optJSONObject("metadata")?.optString("url").orEmpty() }
                     completed = videoUrl.isNotBlank()
                     if (!completed) failure = "Задание завершено, но ссылка на MP4 отсутствует."
                     break
@@ -142,7 +148,8 @@ internal suspend fun generateLocalStudioVideo(
 internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenerated: () -> Unit) {
     val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf(initialPrompt) }
-    var apiKey by remember { mutableStateOf("") }
+    val prefs = remember { context.getSharedPreferences("local_studio", Context.MODE_PRIVATE) }
+    var apiKey by remember { mutableStateOf(prefs.getString("agnes_api_key", "") ?: "") }
     var model by remember { mutableStateOf("agnes-video-2.5-flash") }
     var duration by remember { mutableIntStateOf(5) }
     var running by remember { mutableStateOf(false) }
@@ -156,17 +163,17 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                     Spacer(Modifier.width(8.dp))
                     Text("AI-видеостудия", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                 }
-                Text("Бесплатный режим Agnes AI: модель 720P, короткие клипы. Нужен бесплатный ключ Agnes AI; действуют лимиты скорости и доступности сервиса.", style = MaterialTheme.typography.bodySmall)
+                Text("Agnes Video 2.5 Flash · 720P. Бесплатный доступ зависит от действующих условий и квоты аккаунта; сервис может вернуть HTTP 402 и потребовать баланс. Velora не выполняет оплату и не пополняет счёт автоматически.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = apiKey,
-                    onValueChange = { apiKey = it.trim() },
+                    onValueChange = { apiKey = it.trim(); prefs.edit().putString("agnes_api_key", it.trim()).apply() },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Бесплатный API-ключ Agnes AI") },
                     placeholder = { Text("Вставь ключ Agnes AI") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation()
                 )
-                Text("Создать бесплатный ключ: platform.agnes-ai.com. Не подключай платный план и не пополняй баланс. Ключ хранится только в памяти этой сессии.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                Text("Ключ сохраняется локально в данных приложения. У Agnes AI есть временные бесплатные предложения, но API может потребовать квоту или баланс. Если появится HTTP 402, бесплатная генерация для этого аккаунта сейчас недоступна — не пополняй баланс ради проверки.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
@@ -221,8 +228,8 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
         }
         Card {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Бесплатный доступ и ограничения", fontWeight = FontWeight.Bold)
-                Text("Используется бесплатный режим Agnes AI и модель Flash с временной нулевой ценой по опубликованной документации. У бесплатного доступа есть лимиты запросов и доступности; промоусловия могут измениться. Если сервис вернёт ошибку оплаты, Velora остановит запрос и не будет автоматически переключаться на платную модель.", style = MaterialTheme.typography.bodySmall)
+                Text("Доступ и ограничения", fontWeight = FontWeight.Bold)
+                Text("Провайдер публиковал временную акцию с нулевой ценой для модели Flash, но это не гарантирует бесплатную квоту каждому аккаунту. HTTP 402 означает, что текущий аккаунт/ключ не имеет доступного бесплатного баланса. Velora остановит запрос и не переключится на платную модель.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
