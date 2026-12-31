@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -37,7 +38,8 @@ internal suspend fun requestLocalStudioImage(
     height: Int,
     seed: Long = System.currentTimeMillis(),
     allowCommunitySharing: Boolean = false,
-    referenceImage: File? = null
+    referenceImage: File? = null,
+    apiKey: String
 ): File = withContext(Dispatchers.IO) {
     require(allowCommunitySharing) {
         "Сначала разреши отправку запроса в общедоступную сеть AI Horde. Там работают компьютеры добровольцев; анонимные запросы могут быть общедоступны."
@@ -47,7 +49,7 @@ internal suspend fun requestLocalStudioImage(
         readTimeout = 60000
         requestMethod = "POST"
         doOutput = true
-        setRequestProperty("apikey", "0000000000")
+        setRequestProperty("apikey", apiKey.trim())
         setRequestProperty("Client-Agent", "Velora:1.0.2:https://github.com/alexvasuu/LocalStudioAndroid")
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
         setRequestProperty("Accept", "application/json")
@@ -92,7 +94,8 @@ internal suspend fun requestLocalStudioImage(
             val apiMessage = try { JSONObject(body).optString("message").take(180) } catch (_: Exception) { "" }
             throw IllegalStateException(when (status) {
                 400 -> "AI Horde отклонил параметры запроса (HTTP 400). ${apiMessage.ifBlank { "Попробуй изменить описание или размер." }}"
-                401, 403 -> "AI Horde отклонил анонимный доступ (HTTP $status)."
+                401 -> "AI Horde отклонил API-ключ (HTTP 401). Проверь ключ AI Horde в настройках фотостудии."
+                403 -> "AI Horde запретил запрос (HTTP 403). Проверь статус аккаунта и доступность сервиса."
                 429 -> "AI Horde временно ограничил запросы. Подожди и попробуй позже."
                 in 500..599 -> "Сеть AI Horde временно недоступна (HTTP $status)."
                 else -> "Ошибка AI Horde HTTP $status."
@@ -199,6 +202,8 @@ internal fun localStudioGallery(context: Context): List<File> =
 internal fun ImageStudioScreen(context: Context, characters: List<Character>, initialPrompt: String, onSavePrompt: (String) -> Unit, onGenerated: () -> Unit) {
     val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf(initialPrompt) }
+    val prefs = remember { context.getSharedPreferences("local_studio", Context.MODE_PRIVATE) }
+    var hordeApiKey by remember { mutableStateOf(prefs.getString("aihorde_api_key", "") ?: "") }
     var style by remember { mutableStateOf("Фотореализм") }
     var light by remember { mutableStateOf("Мягкий студийный свет") }
     var aspect by remember { mutableStateOf("Портрет 3:4") }
@@ -248,6 +253,8 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                 if (characters.isNotEmpty()) {
                     SimpleChoice("Персонаж", chosen, listOf("Без персонажа") + characters.map { it.name }) { chosen = it }
                 }
+                OutlinedTextField(hordeApiKey, { hordeApiKey = it; prefs.edit().putString("aihorde_api_key", it.trim()).apply() }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Личный API-ключ AI Horde") }, placeholder = { Text("Вставь ключ с aihorde.net") }, visualTransformation = PasswordVisualTransformation())
+                Text("Ключ хранится только в данных приложения на этом телефоне. Ключ Agnes AI сюда не подходит. Получить бесплатный ключ: https://stablehorde.net/register", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(prompt, { prompt = it; onSavePrompt(it) }, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Описание изображения") }, placeholder = { Text("Взрослый вымышленный персонаж, одежда, поза, фон…") })
                 SimpleChoice("Стиль", style, listOf("Фотореализм", "Кинематографичный", "3D-рендер", "Иллюстрация", "Аниме")) { style = it }
                 SimpleChoice("Кадр", aspect, listOf("Портрет 3:4", "Квадрат 1:1", "Пейзаж 4:3", "Широкий 16:9")) { aspect = it }
@@ -271,7 +278,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                                     throw IllegalStateException("У персонажа нет сохранённого референс-портрета. Сначала создай и сохрани его во вкладке «Персонажи» — без исходного фото сеть не может сохранить её лицо.")
                                 }
                                 val variationPrompt = "$fullPrompt\nВАРИАНТ КАДРА ${index + 1}: сохрани лицо и все черты персонажа по референсному портрету; меняй только ракурс камеры, небольшую вариацию позы и момент съёмки. Не меняй внешность, одежду или место."
-                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted, referenceImage = reference)
+                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted, referenceImage = reference, apiKey = hordeApiKey)
                                 val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
                                 if (bitmap != null) generated.add(bitmap)
                                 previews = generated.toList()
@@ -283,7 +290,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                             onGenerated()
                         } finally { running = false }
                     }
-                }, modifier = Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && !running && communitySharingAccepted) {
+                }, modifier = Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && !running && communitySharingAccepted && hordeApiKey.isNotBlank()) {
                     if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Default.AutoAwesome, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
