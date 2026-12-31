@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -26,6 +27,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -273,6 +277,7 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
         val source = initial?.look ?: return fallback
         return source.lineSequence().firstOrNull { it.startsWith("$label:") }?.substringAfter(":")?.trim() ?: fallback
     }
+    fun oldNumber(label: String, fallback: Float): Float = oldValue(label, fallback.toString()).substringBefore("/").trim().toFloatOrNull() ?: fallback
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var age by remember { mutableStateOf(initial?.age ?: "25") }
     var skin by remember { mutableStateOf(oldValue("Кожа", "Светлая")) }
@@ -280,54 +285,148 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
     var hairstyle by remember { mutableStateOf(oldValue("Причёска", "Длинные, слегка волнистые")) }
     var eyes by remember { mutableStateOf(oldValue("Глаза", "Карие")) }
     var face by remember { mutableStateOf(oldValue("Лицо", "Естественные черты")) }
-    var body by remember { mutableFloatStateOf(oldValue("Телосложение", "Среднее").substringBefore(" / ").toFloatOrNull() ?: 5f) }
-    var height by remember { mutableFloatStateOf(oldValue("Рост", "170").toFloatOrNull() ?: 170f) }
+    var height by remember { mutableFloatStateOf(oldNumber("Рост", 170f)) }
+    var shoulders by remember { mutableFloatStateOf(oldNumber("Плечи", 5f)) }
+    var chest by remember { mutableFloatStateOf(oldNumber("Грудные мышцы", 5f)) }
+    var back by remember { mutableFloatStateOf(oldNumber("Спина", 5f)) }
+    var biceps by remember { mutableFloatStateOf(oldNumber("Бицепсы", 5f)) }
+    var forearms by remember { mutableFloatStateOf(oldNumber("Предплечья", 5f)) }
+    var abs by remember { mutableFloatStateOf(oldNumber("Пресс", 5f)) }
+    var waist by remember { mutableFloatStateOf(oldNumber("Талия", 5f)) }
+    var glutes by remember { mutableFloatStateOf(oldNumber("Ягодичные мышцы", 5f)) }
+    var thighs by remember { mutableFloatStateOf(oldNumber("Бёдра", 5f)) }
+    var calves by remember { mutableFloatStateOf(oldNumber("Икры", 5f)) }
     var clothing by remember { mutableStateOf(oldValue("Одежда", "Повседневная")) }
     var accessories by remember { mutableStateOf(oldValue("Аксессуары", "Без аксессуаров")) }
     var extra by remember { mutableStateOf(oldValue("Дополнительно", if (initial?.look?.contains(":") == true) "" else initial?.look ?: "")) }
+    var previewMode by remember { mutableStateOf(false) }
+    val bodyValues = listOf("Плечи" to shoulders, "Грудные мышцы" to chest, "Спина" to back, "Бицепсы" to biceps, "Предплечья" to forearms, "Пресс" to abs, "Талия" to waist, "Ягодичные мышцы" to glutes, "Бёдра" to thighs, "Икры" to calves)
+    val description = listOf(
+        "Кожа: $skin", "Цвет волос: $hairColor", "Причёска: $hairstyle", "Глаза: $eyes", "Лицо: $face", "Рост: ${height.toInt()}",
+        "Плечи: ${shoulders.toInt()} / 10", "Грудные мышцы: ${chest.toInt()} / 10", "Спина: ${back.toInt()} / 10",
+        "Бицепсы: ${biceps.toInt()} / 10", "Предплечья: ${forearms.toInt()} / 10", "Пресс: ${abs.toInt()} / 10",
+        "Талия: ${waist.toInt()} / 10", "Ягодичные мышцы: ${glutes.toInt()} / 10", "Бёдра: ${thighs.toInt()} / 10",
+        "Икры: ${calves.toInt()} / 10", "Одежда: $clothing", "Аксессуары: $accessories", "Дополнительно: $extra"
+    ).joinToString("\n")
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Создать персонажа" else "Редактировать персонажа") },
+        title = { Text(if (previewMode) "Проверка персонажа" else if (initial == null) "Создать персонажа" else "Редактировать персонажа") },
         text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("Основное", color = Pink, fontWeight = FontWeight.Bold)
-                OutlinedTextField(name, { name = it }, label = { Text("Имя персонажа") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(age, { age = it.filter(Char::isDigit).take(3) }, label = { Text("Возраст (18+)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Divider()
-                Text("Внешность", color = Pink, fontWeight = FontWeight.Bold)
-                CharacterChoice("Оттенок кожи", skin, listOf("Очень светлая", "Светлая", "Светло-смуглая", "Оливковая", "Смуглая", "Тёмная")) { skin = it }
-                CharacterChoice("Цвет волос", hairColor, listOf("Чёрные", "Тёмно-каштановые", "Каштановые", "Русые", "Блонд", "Рыжие", "Седые", "Необычный цвет")) { hairColor = it }
-                OutlinedTextField(hairstyle, { hairstyle = it }, label = { Text("Причёска") }, modifier = Modifier.fillMaxWidth())
-                CharacterChoice("Цвет глаз", eyes, listOf("Голубые", "Серые", "Зелёные", "Карие", "Янтарные", "Разные")) { eyes = it }
-                OutlinedTextField(face, { face = it }, label = { Text("Черты лица") }, modifier = Modifier.fillMaxWidth())
-                Divider()
-                Text("Фигура и рост", color = Pink, fontWeight = FontWeight.Bold)
-                Text("Телосложение: ${body.toInt()}/10")
-                Slider(value = body, onValueChange = { body = it }, valueRange = 1f..10f, steps = 8)
-                Text("Рост: ${height.toInt()} см")
-                Slider(value = height, onValueChange = { height = it }, valueRange = 140f..210f, steps = 13)
-                Divider()
-                Text("Образ", color = Pink, fontWeight = FontWeight.Bold)
-                OutlinedTextField(clothing, { clothing = it }, label = { Text("Одежда и стиль") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(accessories, { accessories = it }, label = { Text("Аксессуары") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(extra, { extra = it }, label = { Text("Особые приметы / дополнительно") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+            Column(Modifier.fillMaxWidth().heightIn(max = 590.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                if (previewMode) {
+                    Text("Предварительный просмотр", color = Pink, fontWeight = FontWeight.Bold)
+                    Text("Схематичная проверка пропорций по выбранным параметрам. Это не готовая фотография и не 3D-модель.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    BodyPreview(skin, shoulders, chest, back, biceps, forearms, abs, waist, glutes, thighs, calves)
+                    Text("Параметры фигуры", color = Pink, fontWeight = FontWeight.Bold)
+                    bodyValues.forEach { (label, value) -> Text("$label: ${value.toInt()}/10", style = MaterialTheme.typography.bodySmall) }
+                    Text("Рост: ${height.toInt()} см", style = MaterialTheme.typography.bodySmall)
+                    Text("Если пропорции не подходят, вернись к настройкам и поправь ползунки.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Text("Основное", color = Pink, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(name, { name = it }, label = { Text("Имя персонажа") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(age, { age = it.filter(Char::isDigit).take(3) }, label = { Text("Возраст (18+)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Divider()
+                    Text("Внешность", color = Pink, fontWeight = FontWeight.Bold)
+                    CharacterChoice("Оттенок кожи", skin, listOf("Очень светлая", "Светлая", "Светло-смуглая", "Оливковая", "Смуглая", "Тёмная")) { skin = it }
+                    CharacterChoice("Цвет волос", hairColor, listOf("Чёрные", "Тёмно-каштановые", "Каштановые", "Русые", "Блонд", "Рыжие", "Седые", "Необычный цвет")) { hairColor = it }
+                    OutlinedTextField(hairstyle, { hairstyle = it }, label = { Text("Причёска") }, modifier = Modifier.fillMaxWidth())
+                    CharacterChoice("Цвет глаз", eyes, listOf("Голубые", "Серые", "Зелёные", "Карие", "Янтарные", "Разные")) { eyes = it }
+                    OutlinedTextField(face, { face = it }, label = { Text("Черты лица") }, modifier = Modifier.fillMaxWidth())
+                    Divider()
+                    Text("Детальная настройка мышц и пропорций", color = Pink, fontWeight = FontWeight.Bold)
+                    Text("Каждая группа регулируется отдельно. 1 — минимальный объём, 10 — выраженный объём.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("Рост: ${height.toInt()} см")
+                    Slider(value = height, onValueChange = { height = it }, valueRange = 140f..210f, steps = 69)
+                    MuscleSlider("Плечи", shoulders) { shoulders = it }
+                    MuscleSlider("Грудные мышцы", chest) { chest = it }
+                    MuscleSlider("Спина и ширина корпуса", back) { back = it }
+                    MuscleSlider("Бицепсы", biceps) { biceps = it }
+                    MuscleSlider("Предплечья", forearms) { forearms = it }
+                    MuscleSlider("Пресс", abs) { abs = it }
+                    MuscleSlider("Талия", waist) { waist = it }
+                    MuscleSlider("Ягодичные мышцы", glutes) { glutes = it }
+                    MuscleSlider("Бёдра", thighs) { thighs = it }
+                    MuscleSlider("Икры", calves) { calves = it }
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                        Column(Modifier.padding(10.dp)) {
+                            Text("Быстрый просмотр пропорций", color = Pink, fontWeight = FontWeight.Bold)
+                            BodyPreview(skin, shoulders, chest, back, biceps, forearms, abs, waist, glutes, thighs, calves)
+                            Text("Нажми «Проверить персонажа», чтобы открыть отдельный экран проверки перед сохранением.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Divider()
+                    Text("Одежда и детали", color = Pink, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(clothing, { clothing = it }, label = { Text("Одежда и стиль") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(accessories, { accessories = it }, label = { Text("Аксессуары") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(extra, { extra = it }, label = { Text("Особые приметы / дополнительно") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                }
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank() && (age.toIntOrNull() ?: 0) >= 18, onClick = {
-                val description = listOf(
-                    "Кожа: $skin", "Цвет волос: $hairColor", "Причёска: $hairstyle",
-                    "Глаза: $eyes", "Лицо: $face", "Телосложение: ${body.toInt()} / 10",
-                    "Рост: ${height.toInt()}", "Одежда: $clothing", "Аксессуары: $accessories",
-                    "Дополнительно: $extra"
-                ).joinToString("\n")
-                onCreate(Character(name.trim(), age, description))
-            }) { Text("Сохранить") }
+            if (previewMode) TextButton(enabled = name.isNotBlank() && (age.toIntOrNull() ?: 0) >= 18, onClick = { onCreate(Character(name.trim(), age, description)) }) { Text("Всё верно — сохранить") }
+            else TextButton(enabled = name.isNotBlank() && (age.toIntOrNull() ?: 0) >= 18, onClick = { previewMode = true }) { Text("Проверить персонажа") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+        dismissButton = {
+            if (previewMode) TextButton(onClick = { previewMode = false }) { Text("Изменить параметры") }
+            else TextButton(onClick = onDismiss) { Text("Отмена") }
+        }
     )
 }
 
+@Composable
+private fun MuscleSlider(label: String, value: Float, onChange: (Float) -> Unit) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text("${value.toInt()}/10", color = Accent, fontWeight = FontWeight.Bold)
+        }
+        Slider(value = value, onValueChange = onChange, valueRange = 1f..10f, steps = 8)
+    }
+}
+
+@Composable
+private fun BodyPreview(skin: String, shoulders: Float, chest: Float, back: Float, biceps: Float, forearms: Float, abs: Float, waist: Float, glutes: Float, thighs: Float, calves: Float) {
+    val bodyColor = when (skin) {
+        "Очень светлая" -> Color(0xFFFFDEC9)
+        "Светлая" -> Color(0xFFEFC3A5)
+        "Светло-смуглая" -> Color(0xFFD9A27D)
+        "Оливковая" -> Color(0xFFC28B63)
+        "Смуглая" -> Color(0xFF986044)
+        else -> Color(0xFF68412F)
+    }
+    Canvas(Modifier.fillMaxWidth().height(250.dp)) {
+        val cx = size.width / 2f
+        val u = size.width / 420f
+        val top = size.height * 0.06f
+        fun factor(v: Float) = 0.72f + v / 10f * 0.56f
+        val sh = 40f * u * factor(shoulders)
+        val cw = 30f * u * factor(chest)
+        val ww = 24f * u * (1.42f - waist / 20f)
+        val hw = 28f * u * factor(glutes)
+        val aw = 9f * u * factor(biceps)
+        val fw = 7f * u * factor(forearms)
+        val tw = 12f * u * factor(thighs)
+        val kw = 8f * u * factor(calves)
+        val head = 18f * u
+        drawOval(bodyColor, Offset(cx - head, top), Size(head * 2f, head * 2.2f))
+        drawRoundRect(bodyColor, Offset(cx - 8f*u, top + 39f*u), Size(16f*u, 18f*u), CornerRadius(5f*u))
+        drawRoundRect(bodyColor, Offset(cx - sh, top + 53f*u), Size(sh*2f, 35f*u), CornerRadius(16f*u))
+        drawRoundRect(bodyColor, Offset(cx - cw, top + 65f*u), Size(cw*2f, 45f*u), CornerRadius(14f*u))
+        drawRoundRect(bodyColor, Offset(cx - ww, top + 106f*u), Size(ww*2f, 39f*u), CornerRadius(10f*u))
+        drawRoundRect(bodyColor, Offset(cx - hw, top + 140f*u), Size(hw*2f, 33f*u), CornerRadius(12f*u))
+        listOf(-1f, 1f).forEach { side ->
+            drawRoundRect(bodyColor, Offset(cx + side*(sh + 2f*u) - aw/2f, top + 77f*u), Size(aw, 48f*u), CornerRadius(aw))
+            drawRoundRect(bodyColor, Offset(cx + side*(sh + 5f*u) - fw/2f, top + 119f*u), Size(fw, 43f*u), CornerRadius(fw))
+            drawOval(bodyColor, Offset(cx + side*(sh + 5f*u) - 6f*u, top + 157f*u), Size(12f*u, 15f*u))
+            drawRoundRect(bodyColor, Offset(cx + side*13f*u - tw/2f, top + 169f*u), Size(tw, 47f*u), CornerRadius(tw))
+            drawRoundRect(bodyColor, Offset(cx + side*13f*u - kw/2f, top + 211f*u), Size(kw, 31f*u), CornerRadius(kw))
+        }
+        // Visual cues for muscle definition; silhouette remains schematic.
+        val detail = Color.Black.copy(alpha = 0.12f + abs / 100f)
+        drawLine(detail, Offset(cx, top + 70f*u), Offset(cx, top + 137f*u), strokeWidth = 1.5f*u)
+        drawLine(Color.White.copy(alpha = 0.12f + back / 100f), Offset(cx - cw*0.55f, top + 91f*u), Offset(cx + cw*0.55f, top + 91f*u), strokeWidth = 1.5f*u)
+    }
+}
 @Composable
 private fun CharacterChoice(label: String, selected: String, options: List<String>, onSelected: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
