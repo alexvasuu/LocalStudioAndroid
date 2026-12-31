@@ -50,7 +50,7 @@ internal suspend fun requestLocalStudioImage(context: Context, prompt: String, w
                 401, 403 -> "HTTP $status: сервис отклонил запрос. Проверь доступ к генерации."
                 429 -> "HTTP 429: достигнут лимит запросов. Подожди около 45 секунд и попробуй снова."
                 in 500..599 -> "Сервис изображений временно неисправен (HTTP $status). Попробуй позже."
-                404 -> "HTTP 404: старый маршрут Pollinations не найден. Проверь адрес сервиса или попробуй позже."
+                404 -> "HTTP 404: классический адрес Pollinations сейчас не отвечает. Это проблема маршрута провайдера, а не текста запроса. Новый API требует личный ключ и может расходовать баланс."
                 else -> "Сервис изображений вернул HTTP " + status + (detail?.let { ": " + it } ?: ".")
             }
             throw IllegalStateException(message)
@@ -186,8 +186,8 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
         }
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(14.dp)) {
-                Text("Бесплатный режим", fontWeight = FontWeight.Bold)
-                Text("Нужен интернет. Текст запроса отправляется внешнему сервису Pollinations. Бесплатный классический режим ограничен примерно одним изображением за 45 секунд и размером до 768 px; стабильность не гарантируется. Файлы результата хранятся на телефоне.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Классический режим без ключа", fontWeight = FontWeight.Bold)
+                Text("Нужен интернет. Текст запроса отправляется Pollinations. Если классический маршрут доступен, он работает без ключа и ограничен примерно одним изображением за 45 секунд (до 768 px). Провайдер может менять доступность маршрута; при HTTP 404 генерация не заработает. Новый API требует личный ключ, который может расходовать баланс. Файлы результата хранятся на телефоне.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
