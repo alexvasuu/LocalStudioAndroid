@@ -50,7 +50,7 @@ internal suspend fun requestLocalStudioImage(
         requestMethod = "POST"
         doOutput = true
         setRequestProperty("apikey", apiKey.trim())
-        setRequestProperty("Client-Agent", "Velora:1.0.5:https://github.com/alexvasuu/LocalStudioAndroid")
+        setRequestProperty("Client-Agent", "Velora:1.0.8:https://github.com/alexvasuu/LocalStudioAndroid")
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
         setRequestProperty("Accept", "application/json")
     }
@@ -91,14 +91,20 @@ internal suspend fun requestLocalStudioImage(
         val body = (if (status in 200..299) submit.inputStream else submit.errorStream)
             ?.bufferedReader()?.use { it.readText() }.orEmpty()
         if (status !in 200..299) {
-            val apiMessage = try { JSONObject(body).optString("message").take(180) } catch (_: Exception) { "" }
+            val apiDetails = try {
+                val errorJson = JSONObject(body)
+                val rc = errorJson.optString("rc").takeIf { it.isNotBlank() && it != "null" }
+                val message = errorJson.optString("message").take(240)
+                val impossible = errorJson.optJSONObject("impossible_reason")?.toString()?.take(180)
+                listOfNotNull(rc, message.takeIf { it.isNotBlank() }, impossible).joinToString(" — ")
+            } catch (_: Exception) { body.take(240) }
             throw IllegalStateException(when (status) {
-                400 -> "AI Horde отклонил параметры запроса (HTTP 400). ${apiMessage.ifBlank { "Попробуй изменить описание или размер." }}"
-                401 -> "AI Horde отклонил API-ключ (HTTP 401). Проверь ключ AI Horde в настройках фотостудии."
-                403 -> "AI Horde запретил запрос (HTTP 403). Проверь статус аккаунта и доступность сервиса."
-                429 -> "AI Horde временно ограничил запросы. Подожди и попробуй позже."
-                in 500..599 -> "Сеть AI Horde временно недоступна (HTTP $status)."
-                else -> "Ошибка AI Horde HTTP $status."
+                400 -> "AI Horde отклонил параметры (HTTP 400). ${apiDetails.ifBlank { "Проверь описание и параметры." }}"
+                401 -> "AI Horde не принял API-ключ (HTTP 401). Проверь, что вставлен личный ключ AI Horde, без пробелов."
+                403 -> "AI Horde отказал в доступе (HTTP 403). Причина сервера: ${apiDetails.ifBlank { "сервер не прислал пояснение" }}"
+                429 -> "AI Horde ограничил частоту запросов (HTTP 429). Подожди и попробуй позже. ${apiDetails}"
+                in 500..599 -> "Сеть AI Horde временно недоступна (HTTP $status). ${apiDetails}"
+                else -> "Ошибка AI Horde HTTP $status. ${apiDetails}"
             })
         }
         requestId = JSONObject(body).optString("id")
@@ -115,7 +121,7 @@ internal suspend fun requestLocalStudioImage(
             connectTimeout = 15000
             readTimeout = 20000
             requestMethod = "GET"
-            setRequestProperty("Client-Agent", "Velora:1.0.2:https://github.com/alexvasuu/LocalStudioAndroid")
+            setRequestProperty("Client-Agent", "Velora:1.0.8:https://github.com/alexvasuu/LocalStudioAndroid")
             setRequestProperty("Accept", "application/json")
         }
         try {
@@ -145,7 +151,7 @@ internal suspend fun requestLocalStudioImage(
         connectTimeout = 15000
         readTimeout = 30000
         requestMethod = "GET"
-        setRequestProperty("Client-Agent", "Velora:1.0.2:https://github.com/alexvasuu/LocalStudioAndroid")
+        setRequestProperty("Client-Agent", "Velora:1.0.8:https://github.com/alexvasuu/LocalStudioAndroid")
         setRequestProperty("Accept", "application/json")
     }
     val imageUrl: String
