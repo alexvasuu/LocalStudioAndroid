@@ -3,11 +3,15 @@ package com.localstudio.app
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -24,6 +28,9 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -273,6 +280,11 @@ private fun EmptyState(title: String, subtitle: String) {
 
 @Composable
 private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> Unit, onCreate: (Character) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var sampleBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var sampleLoading by remember { mutableStateOf(false) }
+    var sampleMessage by remember { mutableStateOf("") }
     fun oldValue(label: String, fallback: String = ""): String {
         val source = initial?.look ?: return fallback
         return source.lineSequence().firstOrNull { it.startsWith("$label:") }?.substringAfter(":")?.trim() ?: fallback
@@ -313,8 +325,27 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
             Column(Modifier.fillMaxWidth().heightIn(max = 590.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 if (previewMode) {
                     Text("Предварительный просмотр", color = Pink, fontWeight = FontWeight.Bold)
-                    Text("Схематичная проверка пропорций по выбранным параметрам. Это не готовая фотография и не 3D-модель.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("Сначала можно проверить силуэт, а затем сгенерировать настоящий пробный образ по описанию персонажа. Генерация требует интернета.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     BodyPreview(skin, chestSize, waist, hips, glutes, thighs, belly)
+                    Button(onClick = {
+                        sampleLoading = true
+                        sampleMessage = "Создаю пробный образ…"
+                        scope.launch {
+                            try {
+                                val prompt = "Фотореалистичный портрет вымышленного совершеннолетнего персонажа, возраст $age лет. Внешность и параметры: $description. Нейтральная студийная поза, полный рост, простой спокойный фон. Точно соблюдай внешность и пропорции из описания. Персонаж однозначно взрослый."
+                                val file = requestLocalStudioImage(context, prompt, 576, 768)
+                                sampleBitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
+                                sampleMessage = "Пробный образ готов. Если всё устраивает, сохрани персонажа."
+                            } catch (e: Exception) { sampleMessage = "Не удалось создать пробный образ: ${e.message ?: "ошибка сервиса"}" }
+                            finally { sampleLoading = false }
+                        }
+                    }, modifier = Modifier.fillMaxWidth(), enabled = !sampleLoading) {
+                        if (sampleLoading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Default.AutoAwesome, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (sampleLoading) "Генерирую…" else "Сгенерировать пробный образ")
+                    }
+                    if (sampleMessage.isNotBlank()) Text(sampleMessage, color = Muted, style = MaterialTheme.typography.bodySmall)
+                    sampleBitmap?.let { Image(it.asImageBitmap(), contentDescription = "Пробный образ персонажа", modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)) }
                     Text("Параметры фигуры", color = Pink, fontWeight = FontWeight.Bold)
                     bodyValues.forEach { (label, value) -> Text("$label: ${value.toInt()}/10", style = MaterialTheme.typography.bodySmall) }
                     Text("Рост: ${height.toInt()} см", style = MaterialTheme.typography.bodySmall)
