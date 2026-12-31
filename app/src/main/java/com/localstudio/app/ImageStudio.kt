@@ -32,11 +32,19 @@ private suspend fun requestLocalStudioImage(context: Context, prompt: String, wi
         connectTimeout = 30000
         readTimeout = 180000
         requestMethod = "GET"
-        setRequestProperty("User-Agent", "LocalStudioAndroid/0.3")
+        setRequestProperty("User-Agent", "LocalStudioAndroid/0.4")
     }
     try {
         val status = connection.responseCode
-        if (status !in 200..299) throw IllegalStateException("Сервис ответил HTTP $status. Возможно, превышен лимит или сервис временно недоступен.")
+        if (status !in 200..299) {
+            val message = when (status) {
+                402 -> "HTTP 402: бесплатный доступ сейчас недоступен или сервис требует оплату. Это ограничение внешнего сервиса — повторные запросы его не снимут. Попробуй позже."
+                429 -> "HTTP 429: слишком много запросов. Подожди около минуты и попробуй снова."
+                in 500..599 -> "Сервис временно неисправен (HTTP $status). Попробуй позже."
+                else -> "Сервис вернул ошибку HTTP $status."
+            }
+            throw IllegalStateException(message)
+        }
         val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
             ?: throw IllegalStateException("Сервис не вернул корректное изображение.")
         val folder = File(context.filesDir, "gallery").apply { mkdirs() }
