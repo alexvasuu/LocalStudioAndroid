@@ -267,24 +267,78 @@ private fun EmptyState(title: String, subtitle: String) {
 
 @Composable
 private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> Unit, onCreate: (Character) -> Unit) {
+    fun oldValue(label: String, fallback: String = ""): String {
+        val source = initial?.look ?: return fallback
+        return source.lineSequence().firstOrNull { it.startsWith("$label:") }?.substringAfter(":")?.trim() ?: fallback
+    }
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var age by remember { mutableStateOf(initial?.age ?: "25") }
-    var look by remember { mutableStateOf(initial?.look ?: "") }
+    var skin by remember { mutableStateOf(oldValue("Кожа", "Светлая")) }
+    var hairColor by remember { mutableStateOf(oldValue("Цвет волос", "Каштановые")) }
+    var hairstyle by remember { mutableStateOf(oldValue("Причёска", "Длинные, слегка волнистые")) }
+    var eyes by remember { mutableStateOf(oldValue("Глаза", "Карие")) }
+    var face by remember { mutableStateOf(oldValue("Лицо", "Естественные черты")) }
+    var body by remember { mutableFloatStateOf(oldValue("Телосложение", "Среднее").substringBefore(" / ").toFloatOrNull() ?: 5f) }
+    var height by remember { mutableFloatStateOf(oldValue("Рост", "170").toFloatOrNull() ?: 170f) }
+    var clothing by remember { mutableStateOf(oldValue("Одежда", "Повседневная")) }
+    var accessories by remember { mutableStateOf(oldValue("Аксессуары", "Без аксессуаров")) }
+    var extra by remember { mutableStateOf(oldValue("Дополнительно", if (initial?.look?.contains(":") == true) "" else initial?.look ?: "")) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Новый персонаж" else "Редактировать персонажа") },
+        title = { Text(if (initial == null) "Создать персонажа" else "Редактировать персонажа") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Имя персонажа") }, singleLine = true)
-                OutlinedTextField(age, { age = it.filter(Char::isDigit).take(3) }, label = { Text("Возраст (18+)") }, singleLine = true)
-                OutlinedTextField(look, { look = it }, label = { Text("Внешность и стиль") }, minLines = 2)
+            Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("Основное", color = Pink, fontWeight = FontWeight.Bold)
+                OutlinedTextField(name, { name = it }, label = { Text("Имя персонажа") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(age, { age = it.filter(Char::isDigit).take(3) }, label = { Text("Возраст (18+)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Divider()
+                Text("Внешность", color = Pink, fontWeight = FontWeight.Bold)
+                CharacterChoice("Оттенок кожи", skin, listOf("Очень светлая", "Светлая", "Светло-смуглая", "Оливковая", "Смуглая", "Тёмная")) { skin = it }
+                CharacterChoice("Цвет волос", hairColor, listOf("Чёрные", "Тёмно-каштановые", "Каштановые", "Русые", "Блонд", "Рыжие", "Седые", "Необычный цвет")) { hairColor = it }
+                OutlinedTextField(hairstyle, { hairstyle = it }, label = { Text("Причёска") }, modifier = Modifier.fillMaxWidth())
+                CharacterChoice("Цвет глаз", eyes, listOf("Голубые", "Серые", "Зелёные", "Карие", "Янтарные", "Разные")) { eyes = it }
+                OutlinedTextField(face, { face = it }, label = { Text("Черты лица") }, modifier = Modifier.fillMaxWidth())
+                Divider()
+                Text("Фигура и рост", color = Pink, fontWeight = FontWeight.Bold)
+                Text("Телосложение: ${body.toInt()}/10")
+                Slider(value = body, onValueChange = { body = it }, valueRange = 1f..10f, steps = 8)
+                Text("Рост: ${height.toInt()} см")
+                Slider(value = height, onValueChange = { height = it }, valueRange = 140f..210f, steps = 13)
+                Divider()
+                Text("Образ", color = Pink, fontWeight = FontWeight.Bold)
+                OutlinedTextField(clothing, { clothing = it }, label = { Text("Одежда и стиль") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(accessories, { accessories = it }, label = { Text("Аксессуары") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(extra, { extra = it }, label = { Text("Особые приметы / дополнительно") }, minLines = 2, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
             TextButton(enabled = name.isNotBlank() && (age.toIntOrNull() ?: 0) >= 18, onClick = {
-                onCreate(Character(name.trim(), age, look.trim().ifBlank { "Описание не добавлено" }))
+                val description = listOf(
+                    "Кожа: $skin", "Цвет волос: $hairColor", "Причёска: $hairstyle",
+                    "Глаза: $eyes", "Лицо: $face", "Телосложение: ${body.toInt()} / 10",
+                    "Рост: ${height.toInt()}", "Одежда: $clothing", "Аксессуары: $accessories",
+                    "Дополнительно: $extra"
+                ).joinToString("\n")
+                onCreate(Character(name.trim(), age, description))
             }) { Text("Сохранить") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
     )
+}
+
+@Composable
+private fun CharacterChoice(label: String, selected: String, options: List<String>, onSelected: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Column {
+        Text(label, color = Muted, style = MaterialTheme.typography.labelMedium)
+        Box {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(selected, modifier = Modifier.weight(1f))
+                Text("⌄")
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                options.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { onSelected(option); expanded = false }) }
+            }
+        }
+    }
 }
