@@ -126,7 +126,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
     val historyKey = "companion_chat_" + selected + "_" + (character?.look?.hashCode() ?: 0)
     var messages by remember(selected) {
         mutableStateOf(run {
-            val arr = JSONArray(prefs.getString(historyKey, "[]"))
+            val arr = JSONArray(prefs.getString(historyKey, prefs.getString("companion_chat_" + selected.hashCode(), "[]")) ?: "[]")
             List(arr.length()) { i ->
                 val o = arr.getJSONObject(i)
                 CompanionMessage(o.optString("role"), o.optString("text"), o.optString("mediaPath"), o.optString("mediaType"))
@@ -364,7 +364,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                                     status = "Она готовит фото к ответу…"
                                     try {
                                         val photoPrompt = "Photorealistic candid snapshot of the same fictional adult woman. Character identity and appearance MUST match exactly: ${character.look}. Current moment/action: ${userText}. Her reaction and activity: ${answer}. ${if (hotMode) "Tasteful sensual adult fashion editorial, elegant lingerie or revealing eveningwear, fully covered breasts, non-explicit pose, cinematic soft lighting." else "Natural candid smartphone photo, realistic environment, coherent lighting."} No extra accessories, no animal ears, no tail, no fantasy features unless explicitly in character description. Adult woman age ${character.age}."
-                                        val file = makeCompanionPhoto(context, photoPrompt, communitySharingAccepted)
+                                        val file = makeCompanionPhoto(context, photoPrompt, communitySharingAccepted, character)
                                         updated = updated.toMutableList().also { it[it.lastIndex] = it.last().copy(mediaPath = file.absolutePath, mediaType = "image") }
                                         messages = updated
                                         persist(updated)
