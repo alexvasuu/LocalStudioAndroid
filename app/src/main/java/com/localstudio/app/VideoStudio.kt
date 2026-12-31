@@ -38,32 +38,44 @@ internal suspend fun generateLocalStudioVideo(
         connectTimeout = 30000
         readTimeout = 300000
         requestMethod = "GET"
+        instanceFollowRedirects = true
         setRequestProperty("Authorization", "Bearer $apiKey")
-        setRequestProperty("Accept", "video/mp4")
-        setRequestProperty("User-Agent", "LocalStudioAndroid/0.6")
+        setRequestProperty("Accept", "video/mp4,video/*;q=0.9,application/octet-stream;q=0.8")
+        setRequestProperty("User-Agent", "LocalStudioAndroid/0.7.3")
     }
     try {
         val status = connection.responseCode
         if (status !in 200..299) {
-            val detail = (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(500) }
+            val detail = try {
+                connection.errorStream?.bufferedReader()?.use { it.readText().take(500) }
+            } catch (_: Exception) { null }
             val message = when (status) {
                 401, 403 -> "Ключ API недействителен или не имеет доступа. Проверь ключ Pollinations."
                 402 -> "Недостаточно баланса или модель требует оплату. Проверь тариф и баланс Pollinations."
                 429 -> "Слишком много запросов. Подожди и попробуй снова."
                 in 500..599 -> "Сервис видео временно недоступен (HTTP $status)."
-                else -> "Ошибка видео API HTTP $status: $detail"
+                else -> "Ошибка видео API HTTP " + status + (detail?.let { ": " + it } ?: ".")
             }
             throw IllegalStateException(message)
         }
-        val folder = File(context.filesDir, "gallery").apply { mkdirs() }
-        val output = File(folder, "localstudio_video_${System.currentTimeMillis()}.mp4")
-        connection.inputStream.use { input -> output.outputStream().use { out -> input.copyTo(out) } }
-        if (output.length() < 1024) {
-            output.delete()
-            throw IllegalStateException("Сервис вернул пустой или слишком маленький видеофайл.")
+        val contentType = connection.contentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
+        if (contentType.isNotBlank() && !(contentType.startsWith("video/") || contentType == "application/octet-stream")) {
+            val detail = connection.inputStream.bufferedReader().use { it.readText().take(400) }
+            throw IllegalStateException("Вместо видео сервис вернул " + contentType + if (detail.isNotBlank()) ": $detail" else ".")
         }
+        val bytes = connection.inputStream.use { it.readBytes() }
+        if (bytes.size < 1024) throw IllegalStateException("Сервис вернул пустой или слишком маленький видеофайл.")
+        val hasMp4Header = bytes.size >= 8 &&
+            bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() &&
+            bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()
+        if (!hasMp4Header) throw IllegalStateException("Ответ сервиса не похож на MP4-видео. Проверь модель и доступ к видеогенерации.")
+        val folder = File(context.filesDir, "gallery").apply { mkdirs() }
+        val output = File(folder, "localstudio_video_" + System.currentTimeMillis() + ".mp4")
+        output.outputStream().use { it.write(bytes) }
         output
-    } finally { connection.disconnect() }
+    } finally {
+        connection.disconnect()
+    }
 }
 
 @Composable
