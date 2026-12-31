@@ -25,7 +25,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-private suspend fun generateLocalStudioVideo(
+internal suspend fun generateLocalStudioVideo(
     context: Context,
     prompt: String,
     apiKey: String,
