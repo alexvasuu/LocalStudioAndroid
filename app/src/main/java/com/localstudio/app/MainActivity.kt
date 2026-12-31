@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, secondary = Pink, background = Ink, surface = Panel, onBackground = Color.White, onSurface = Color.White)) {
                 StudioApp(
+                    context = this,
                     loadCharacters = {
                         val array = JSONArray(prefs.getString("characters", "[]"))
                         List(array.length()) { i ->
@@ -67,6 +68,7 @@ internal data class Character(val name: String, val age: String, val look: Strin
 
 @Composable
 private fun StudioApp(
+    context: Context,
     loadCharacters: () -> List<Character>,
     saveCharacters: (List<Character>) -> Unit,
     loadPrompt: () -> String,
@@ -75,6 +77,7 @@ private fun StudioApp(
     var tab by remember { mutableIntStateOf(0) }
     var characters by remember { mutableStateOf(loadCharacters()) }
     var showCreate by remember { mutableStateOf(false) }
+    var gallery by remember { mutableStateOf(localStudioGallery(context)) }
     Scaffold(
         containerColor = Ink,
         bottomBar = {
