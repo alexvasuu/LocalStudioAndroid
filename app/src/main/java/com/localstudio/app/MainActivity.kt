@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class Character(val name: String, val age: String, val look: String)
+internal data class Character(val name: String, val age: String, val look: String)
 
 @Composable
 private fun StudioApp(
@@ -101,9 +101,9 @@ private fun StudioApp(
             Text(listOf("Твоя творческая студия", "Мои персонажи", "Галерея", "Настройки")[tab], style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(14.dp))
             when (tab) {
-                0 -> StudioScreen(onCreate = { showCreate = true }, characterCount = characters.size, initialPrompt = loadPrompt(), onSavePrompt = savePrompt)
+                0 -> ImageStudioScreen(context, characters, loadPrompt(), savePrompt, onGenerated = { gallery = localStudioGallery(context) })
                 1 -> CharactersScreen(characters, onCreate = { showCreate = true })
-                2 -> EmptyState("Галерея пока пуста", "Импорт и хранение готовых изображений добавим следующим этапом. Встроенная AI-модель пока не подключена.")
+                2 -> LocalStudioGallery(context, gallery, onRefresh = { gallery = localStudioGallery(context) })
                 else -> SettingsScreen()
             }
         }
