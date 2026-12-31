@@ -41,7 +41,7 @@ internal suspend fun generateLocalStudioVideo(
         instanceFollowRedirects = true
         setRequestProperty("Authorization", "Bearer $apiKey")
         setRequestProperty("Accept", "video/mp4,video/*;q=0.9,application/octet-stream;q=0.8")
-        setRequestProperty("User-Agent", "LocalStudioAndroid/0.7.3")
+        setRequestProperty("User-Agent", "VeloraAndroid/1.0.0")
     }
     try {
         val status = connection.responseCode
@@ -70,7 +70,7 @@ internal suspend fun generateLocalStudioVideo(
             bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()
         if (!hasMp4Header) throw IllegalStateException("Ответ сервиса не похож на MP4-видео. Проверь модель и доступ к видеогенерации.")
         val folder = File(context.filesDir, "gallery").apply { mkdirs() }
-        val output = File(folder, "localstudio_video_" + System.currentTimeMillis() + ".mp4")
+        val output = File(folder, "velora_video_" + System.currentTimeMillis() + ".mp4")
         output.outputStream().use { it.write(bytes) }
         output
     } finally {
