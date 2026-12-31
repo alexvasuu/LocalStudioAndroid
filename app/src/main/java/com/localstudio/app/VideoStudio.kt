@@ -45,16 +45,13 @@ internal suspend fun generateLocalStudioVideo(
     try {
         val status = connection.responseCode
         if (status !in 200..299) {
-            val detail = try {
-                connection.errorStream?.bufferedReader()?.use { it.readText().take(500) }
-            } catch (_: Exception) { null }
             val message = when (status) {
                 401, 403 -> "Ключ API недействителен или не имеет доступа. Проверь ключ Pollinations."
                 402 -> "Недостаточно баланса или модель требует оплату. Проверь тариф и баланс Pollinations."
                 429 -> "Слишком много запросов. Подожди и попробуй снова."
                 in 500..599 -> "Сервис видео временно недоступен (HTTP $status)."
                 404 -> "HTTP 404: маршрут видеогенерации не найден у провайдера. Проверь актуальность выбранной модели и API."
-                else -> "Ошибка видео API HTTP " + status + (detail?.let { ": " + it } ?: ".")
+                else -> "Ошибка видео API HTTP $status. Подробности технического ответа скрыты."
             }
             throw IllegalStateException(message)
         }
