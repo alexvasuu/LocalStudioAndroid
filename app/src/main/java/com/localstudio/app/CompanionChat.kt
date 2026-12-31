@@ -96,8 +96,8 @@ private suspend fun askCompanion(
     } finally { connection.disconnect() }
 }
 
-private suspend fun makeCompanionPhoto(context: Context, prompt: String): File =
-    requestLocalStudioImage(context, prompt, 768, 768)
+private suspend fun makeCompanionPhoto(context: Context, prompt: String, allowCommunitySharing: Boolean): File =
+    requestLocalStudioImage(context, prompt, 768, 768, allowCommunitySharing = allowCommunitySharing)
 
 @Composable
 internal fun CompanionChatScreen(context: Context, characters: List<Character>, onGenerated: () -> Unit) {
@@ -105,7 +105,8 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
     var selected by remember(characters) { mutableStateOf(characters.firstOrNull()?.name.orEmpty()) }
     var apiKey by remember { mutableStateOf("") }
     var draft by remember { mutableStateOf("") }
-    var autoPhoto by remember { mutableStateOf(true) }
+    var autoPhoto by remember { mutableStateOf(false) }
+    var communitySharingAccepted by remember { mutableStateOf(prefs.getBoolean("aihorde_sharing_accepted", false)) }
     var hotMode by remember { mutableStateOf(prefs.getBoolean("companion_hot_mode", false)) }
     var roleplayStyle by remember { mutableStateOf(prefs.getString("companion_roleplay_style", "Игривый") ?: "Игривый") }
     var busy by remember { mutableStateOf(false) }
@@ -208,10 +209,17 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                 color = MaterialTheme.colorScheme.secondary
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = autoPhoto, onCheckedChange = { autoPhoto = it })
+                Checkbox(checked = communitySharingAccepted, onCheckedChange = {
+                    communitySharingAccepted = it
+                    prefs.edit().putBoolean("aihorde_sharing_accepted", it).apply()
+                })
+                Text("Разрешаю отправлять запросы и изображения в AI Horde (общедоступная сеть добровольцев).", style = MaterialTheme.typography.bodySmall)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = autoPhoto, onCheckedChange = { autoPhoto = it }, enabled = communitySharingAccepted)
                 Column(Modifier.weight(1f)) {
                     Text("Фото к каждому ответу", fontWeight = FontWeight.SemiBold)
-                    Text("Бесплатный классический режим, без API-ключа. Ограничение провайдера — примерно одно фото за 45 секунд на IP.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    Text("Бесплатная очередь добровольцев; время ожидания меняется. Анонимные задания могут быть общедоступны.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 }
             }
             LazyColumn(
@@ -309,11 +317,11 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                                     var updated = before + CompanionMessage("assistant", answer)
                                     messages = updated
                                     persist(updated)
-                                    if (autoPhoto) {
+                                    if (autoPhoto && communitySharingAccepted) {
                                         status = "Она готовит фото к ответу…"
                                         try {
                                             val photoPrompt = "Photorealistic candid snapshot of the same fictional adult woman. Character identity and appearance MUST match exactly: ${character.look}. Current moment/action: ${userText}. Her reaction and activity: ${answer}. ${if (hotMode) "Tasteful sensual adult fashion editorial, elegant lingerie or revealing eveningwear, fully covered breasts, non-explicit pose, cinematic soft lighting." else "Natural candid smartphone photo, realistic environment, coherent lighting."} No extra accessories, no animal ears, no tail, no fantasy features unless explicitly in character description. Adult woman age ${character.age}."
-                                            val file = makeCompanionPhoto(context, photoPrompt)
+                                            val file = makeCompanionPhoto(context, photoPrompt, communitySharingAccepted)
                                             updated = updated.toMutableList().also { it[ it.lastIndex ] = it.last().copy(mediaPath = file.absolutePath, mediaType = "image") }
                                             messages = updated
                                             persist(updated)
