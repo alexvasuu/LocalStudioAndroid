@@ -18,6 +18,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -175,7 +176,7 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                     placeholder = { Text("Кто в кадре, что делает, движение камеры, место, свет, стиль…") }
                 )
                 Text("Модель: Agnes Video 2.5 Flash · 720P", style = MaterialTheme.typography.bodyMedium)
-                VideoChoice("Длительность", "$duration секунд", if (model == "google/veo-3.1-fast") listOf("4 секунд", "6 секунд", "8 секунд") else listOf("4 секунд", "5 секунд", "6 секунд", "8 секунд", "10 секунд")) {
+                VideoChoice("Длительность", "$duration секунд", listOf("4 секунд", "5 секунд", "6 секунд", "8 секунд", "10 секунд", "12 секунд")) {
                     duration = it.substringBefore(" ").toIntOrNull() ?: 5
                 }
                 Button(
@@ -194,7 +195,7 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                             } finally { running = false }
                         }
                     },
-                    enabled = !running && apiKey.startsWith("sk_") && prompt.isNotBlank(),
+                    enabled = !running && apiKey.isNotBlank() && prompt.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
