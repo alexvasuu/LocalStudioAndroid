@@ -350,17 +350,17 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                                 var updated = before + CompanionMessage("assistant", answer)
                                 messages = updated
                                 persist(updated)
-                                if (autoPhoto) {
+                                if (autoPhoto && communitySharingAccepted) {
                                     status = "Она готовит фото к ответу…"
                                     try {
                                         val photoPrompt = "Photorealistic candid snapshot of the same fictional adult woman. Character identity and appearance MUST match exactly: ${character.look}. Current moment/action: ${userText}. Her reaction and activity: ${answer}. ${if (hotMode) "Tasteful sensual adult fashion editorial, elegant lingerie or revealing eveningwear, fully covered breasts, non-explicit pose, cinematic soft lighting." else "Natural candid smartphone photo, realistic environment, coherent lighting."} No extra accessories, no animal ears, no tail, no fantasy features unless explicitly in character description. Adult woman age ${character.age}."
-                                        val file = makeCompanionPhoto(context, photoPrompt)
+                                        val file = makeCompanionPhoto(context, photoPrompt, communitySharingAccepted)
                                         updated = updated.toMutableList().also { it[it.lastIndex] = it.last().copy(mediaPath = file.absolutePath, mediaType = "image") }
                                         messages = updated
                                         persist(updated)
                                         onGenerated()
                                     } catch (e: Exception) { status = "Ответ готов, но фото не создалось: ${e.message}" }
-                                } else status = ""
+                                } else status = if (autoPhoto) "Фото не отправлено: сначала дай согласие на передачу запроса в AI Horde." else ""
                             } catch (e: Exception) { status = e.message ?: "Не удалось получить ответ." }
                             finally { busy = false }
                         }
