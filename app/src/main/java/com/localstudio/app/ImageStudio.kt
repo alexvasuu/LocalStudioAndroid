@@ -36,7 +36,7 @@ internal suspend fun requestLocalStudioImage(context: Context, prompt: String, w
         readTimeout = 180000
         requestMethod = "GET"
         instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "VeloraAndroid/1.0.0")
+        setRequestProperty("User-Agent", "VeloraAndroid/1.0.1")
         setRequestProperty("Accept", "image/jpeg,image/png,image/webp,image/*;q=0.9,*/*;q=0.1")
     }
     try {
