@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "feature/character-management" ]
   workflow_dispatch:
 permissions:
   contents: write
