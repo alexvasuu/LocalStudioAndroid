@@ -40,7 +40,7 @@ internal suspend fun generateLocalStudioVideo(
         instanceFollowRedirects = true
         setRequestProperty("Authorization", "Bearer $apiKey")
         setRequestProperty("Accept", "video/mp4,video/*;q=0.9,application/octet-stream;q=0.8")
-        setRequestProperty("User-Agent", "VeloraAndroid/1.0.1")
+        setRequestProperty("User-Agent", "VeloraAndroid/1.0.2")
     }
     try {
         val status = connection.responseCode
@@ -57,8 +57,7 @@ internal suspend fun generateLocalStudioVideo(
         }
         val contentType = connection.contentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
         if (contentType.isNotBlank() && !(contentType.startsWith("video/") || contentType == "application/octet-stream")) {
-            val detail = connection.inputStream.bufferedReader().use { it.readText().take(400) }
-            throw IllegalStateException("Вместо видео сервис вернул " + contentType + if (detail.isNotBlank()) ": $detail" else ".")
+            throw IllegalStateException("Вместо видео сервис вернул тип $contentType. Технический ответ скрыт.")
         }
         val bytes = connection.inputStream.use { it.readBytes() }
         if (bytes.size < 1024) throw IllegalStateException("Сервис вернул пустой или слишком маленький видеофайл.")
