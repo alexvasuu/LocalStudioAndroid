@@ -256,6 +256,7 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
     var sampleBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var sampleLoading by remember { mutableStateOf(false) }
     var sampleMessage by remember { mutableStateOf("") }
+    var communitySharingAccepted by remember { mutableStateOf(context.getSharedPreferences("local_studio", Context.MODE_PRIVATE).getBoolean("aihorde_sharing_accepted", false)) }
     fun oldValue(label: String, fallback: String = ""): String {
         val source = initial?.look ?: return fallback
         return source.lineSequence().firstOrNull { it.startsWith("$label:") }?.substringAfter(":")?.trim() ?: fallback
@@ -304,7 +305,14 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
                     Text("Персонаж должен быть вымышленным взрослым человеком. Возраст 18+ проверяется по анкете.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     Text(if (adultConfirmed) "Возраст персонажа: $age лет — можно продолжить." else "Укажи возраст не менее 18 лет.", color = if (adultConfirmed) Accent else Pink, fontWeight = FontWeight.SemiBold)
                     Text("Это подтверждение включает только доступные взрослые настройки приложения и не снимает ограничения выбранного сервиса генерации.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                    Text("Сначала можно проверить силуэт, а затем сгенерировать настоящий пробный образ по описанию персонажа. Генерация требует интернета.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("Пробный образ создаётся через бесплатную очередь AI Horde на компьютерах добровольцев. Анонимные задания могут передаваться для общего использования.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = communitySharingAccepted, onCheckedChange = {
+                            communitySharingAccepted = it
+                            context.getSharedPreferences("local_studio", Context.MODE_PRIVATE).edit().putBoolean("aihorde_sharing_accepted", it).apply()
+                        })
+                        Text("Согласен отправить описание персонажа и получить изображение через AI Horde.", style = MaterialTheme.typography.bodySmall)
+                    }
                     BodyPreview(skin, chestSize, waist, hips, glutes, thighs, belly)
                     Button(onClick = {
                         sampleLoading = true
@@ -312,13 +320,13 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
                         scope.launch {
                             try {
                                 val prompt = "Фотореалистичный портрет вымышленного совершеннолетнего персонажа, возраст $age лет. Внешность и параметры: $description. Нейтральная студийная поза, полный рост, простой спокойный фон. Точно соблюдай внешность и пропорции из описания. Персонаж однозначно взрослый."
-                                val file = requestLocalStudioImage(context, prompt, 576, 768)
+                                val file = requestLocalStudioImage(context, prompt, 576, 768, allowCommunitySharing = communitySharingAccepted)
                                 sampleBitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
                                 sampleMessage = "Пробный образ готов. Если всё устраивает, сохрани персонажа."
                             } catch (e: Exception) { sampleMessage = "Не удалось создать пробный образ: ${e.message ?: "ошибка сервиса"}" }
                             finally { sampleLoading = false }
                         }
-                    }, modifier = Modifier.fillMaxWidth(), enabled = !sampleLoading && (age.toIntOrNull() ?: 0) >= 18 && adultConfirmed) {
+                    }, modifier = Modifier.fillMaxWidth(), enabled = !sampleLoading && communitySharingAccepted && (age.toIntOrNull() ?: 0) >= 18 && adultConfirmed) {
                         if (sampleLoading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Default.AutoAwesome, null)
                         Spacer(Modifier.width(8.dp))
                         Text(if (sampleLoading) "Генерирую…" else "Сгенерировать пробный образ")
