@@ -72,7 +72,7 @@ internal suspend fun requestLocalStudioImage(
         if (status !in 200..299) {
             val apiMessage = try { JSONObject(body).optString("message").take(180) } catch (_: Exception) { "" }
             throw IllegalStateException(when (status) {
-                400 -> "AI Horde отклонил параметры запроса (HTTP 400). \${apiMessage.ifBlank { "Попробуй изменить описание или размер." }}"
+                400 -> "AI Horde отклонил параметры запроса (HTTP 400). ${apiMessage.ifBlank { "Попробуй изменить описание или размер." }}"
                 401, 403 -> "AI Horde отклонил анонимный доступ (HTTP $status)."
                 429 -> "AI Horde временно ограничил запросы. Подожди и попробуй позже."
                 in 500..599 -> "Сеть AI Horde временно недоступна (HTTP $status)."
@@ -190,6 +190,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
     var previews by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
     var imageCount by remember { mutableIntStateOf(1) }
     var showPromptDetails by remember { mutableStateOf(false) }
+    var communitySharingAccepted by remember { mutableStateOf(context.getSharedPreferences("local_studio", Context.MODE_PRIVATE).getBoolean("aihorde_sharing_accepted", false)) }
     val size = when (aspect) {
         "Квадрат 1:1" -> 768 to 768
         "Пейзаж 4:3" -> 768 to 576
@@ -251,7 +252,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                                 }
                                 status = "Генерирую фото ${index + 1} из $imageCount…"
                                 val variationPrompt = "$fullPrompt\nВАРИАНТ КАДРА ${index + 1}: сохрани все черты персонажа и требования сцены, измени только естественный ракурс камеры, небольшую вариацию позы и момент съёмки. Не меняй внешность, одежду или место."
-                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000))
+                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted)
                                 val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
                                 if (bitmap != null) generated.add(bitmap)
                                 previews = generated.toList()
@@ -263,7 +264,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                             onGenerated()
                         } finally { running = false }
                     }
-                }, modifier = Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && !running) {
+                }, modifier = Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && !running && communitySharingAccepted) {
                     if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Default.AutoAwesome, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
@@ -280,8 +281,8 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
         }
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(14.dp)) {
-                Text("Классический режим без ключа", fontWeight = FontWeight.Bold)
-                Text("Нужен интернет. Текст запроса отправляется Pollinations. Если классический маршрут доступен, он работает без ключа и ограничен примерно одним изображением за 45 секунд (до 768 px). Провайдер может менять доступность маршрута; при HTTP 404 генерация не заработает. Новый API требует личный ключ, который может расходовать баланс. Файлы результата хранятся на телефоне.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Бесплатная очередь AI Horde", fontWeight = FontWeight.Bold)
+                Text("Работа зависит от добровольных серверов: ожидание может быть долгим, а доступность моделей меняется. Результаты сохраняются на телефоне. Анонимные задания могут быть общедоступны.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
