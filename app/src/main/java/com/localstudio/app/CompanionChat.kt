@@ -278,7 +278,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                                     }, modifier = Modifier.fillMaxWidth().height(220.dp))
                                 }
                             }
-                            if (!mine && message.mediaType != "video" && apiKey.startsWith("sk_")) {
+                            if (!mine && message.mediaType != "video" && apiKey.isNotBlank()) {
                                 TextButton(onClick = {
                                     videoForIndex = index
                                     busy = true
@@ -316,7 +316,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                     maxLines = 4,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = {
-                        if (!busy && apiKey.startsWith("sk_") && draft.isNotBlank() && character != null) {
+                        if (!busy && apiKey.isNotBlank() && draft.isNotBlank() && character != null) {
                             val userText = draft.trim()
                             draft = ""
                             val before = messages + CompanionMessage("user", userText)
@@ -348,7 +348,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                     })
                 )
                 IconButton(
-                    enabled = !busy && apiKey.startsWith("sk_") && draft.isNotBlank() && character != null,
+                    enabled = !busy && apiKey.isNotBlank() && draft.isNotBlank() && character != null,
                     onClick = {
                         val userText = draft.trim()
                         draft = ""
