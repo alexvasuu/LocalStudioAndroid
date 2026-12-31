@@ -23,7 +23,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 
 internal suspend fun generateLocalStudioVideo(
     context: Context,
@@ -32,7 +31,7 @@ internal suspend fun generateLocalStudioVideo(
     model: String,
     duration: Int
 ): File = withContext(Dispatchers.IO) {
-    val encoded = URLEncoder.encode(prompt, "UTF-8")
+    val encoded = Uri.encode(prompt)
     val endpoint = URL("https://gen.pollinations.ai/video/$encoded?model=$model&duration=$duration")
     val connection = (endpoint.openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
@@ -54,7 +53,7 @@ internal suspend fun generateLocalStudioVideo(
                 402 -> "Недостаточно баланса или модель требует оплату. Проверь тариф и баланс Pollinations."
                 429 -> "Слишком много запросов. Подожди и попробуй снова."
                 in 500..599 -> "Сервис видео временно недоступен (HTTP $status)."
-                else -> "Ошибка видео API HTTP " + status + (detail?.let { ": " + it } ?: ".")
+                404 -> "HTTP 404: маршрут видеогенерации не найден у провайдера. Проверь актуальность выбранной модели и API."\n                else -> "Ошибка видео API HTTP " + status + (detail?.let { ": " + it } ?: ".")
             }
             throw IllegalStateException(message)
         }
