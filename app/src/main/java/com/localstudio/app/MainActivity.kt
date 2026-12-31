@@ -173,7 +173,7 @@ private fun StudioScreen(onCreate: () -> Unit, characterCount: Int, initialPromp
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatCard("Персонажи", characterCount.toString(), Modifier.weight(1f))
-            StatCard("Версия", "0.4.0", Modifier.weight(1f))
+            StatCard("Версия", "0.5.0", Modifier.weight(1f))
         }
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(14.dp)) {
@@ -252,7 +252,7 @@ private fun SettingsScreen() {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(18.dp)) {
                 Text("Версия", fontWeight = FontWeight.Bold)
-                Text("Local Studio 0.4.0 • Android 8.0+", color = Muted)
+                Text("Local Studio 0.5.0 • Android 8.0+", color = Muted)
             }
         }
     }
@@ -286,33 +286,25 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
     var eyes by remember { mutableStateOf(oldValue("Глаза", "Карие")) }
     var face by remember { mutableStateOf(oldValue("Лицо", "Естественные черты")) }
     var height by remember { mutableFloatStateOf(oldNumber("Рост", 170f)) }
-    var shoulders by remember { mutableFloatStateOf(oldNumber("Плечи", 5f)) }
-    var traps by remember { mutableFloatStateOf(oldNumber("Трапеции", 5f)) }
-    var deltoids by remember { mutableFloatStateOf(oldNumber("Дельтовидные мышцы", 5f)) }
-    var chest by remember { mutableFloatStateOf(oldNumber("Грудные мышцы", 5f)) }
-    var back by remember { mutableFloatStateOf(oldNumber("Спина", 5f)) }
-    var biceps by remember { mutableFloatStateOf(oldNumber("Бицепсы", 5f)) }
-    var triceps by remember { mutableFloatStateOf(oldNumber("Трицепсы", 5f)) }
-    var forearms by remember { mutableFloatStateOf(oldNumber("Предплечья", 5f)) }
-    var abs by remember { mutableFloatStateOf(oldNumber("Пресс", 5f)) }
-    var obliques by remember { mutableFloatStateOf(oldNumber("Косые мышцы живота", 5f)) }
-    var waist by remember { mutableFloatStateOf(oldNumber("Талия", 5f)) }
-    var glutes by remember { mutableFloatStateOf(oldNumber("Ягодичные мышцы", 5f)) }
+    var chestSize by remember { mutableFloatStateOf(oldNumber("Грудь", 5f)) }
+    var chestFirmness by remember { mutableStateOf(oldValue("Упругость груди", "Средняя")) }
+    var chestShape by remember { mutableStateOf(oldValue("Форма груди", "Естественная")) }
+    var chestPosition by remember { mutableStateOf(oldValue("Положение груди", "Естественное")) }
+    var glutes by remember { mutableFloatStateOf(oldNumber("Ягодицы", 5f)) }
     var thighs by remember { mutableFloatStateOf(oldNumber("Бёдра", 5f)) }
-    var quadriceps by remember { mutableFloatStateOf(oldNumber("Квадрицепсы", 5f)) }
-    var hamstrings by remember { mutableFloatStateOf(oldNumber("Бицепс бедра", 5f)) }
-    var calves by remember { mutableFloatStateOf(oldNumber("Икры", 5f)) }
+    var waist by remember { mutableFloatStateOf(oldNumber("Талия", 5f)) }
+    var hips by remember { mutableFloatStateOf(oldNumber("Ширина таза", 5f)) }
+    var belly by remember { mutableFloatStateOf(oldNumber("Живот", 5f)) }
+    var build by remember { mutableStateOf(oldValue("Комплекция", "Средняя")) }
     var clothing by remember { mutableStateOf(oldValue("Одежда", "Повседневная")) }
     var accessories by remember { mutableStateOf(oldValue("Аксессуары", "Без аксессуаров")) }
     var extra by remember { mutableStateOf(oldValue("Дополнительно", if (initial?.look?.contains(":") == true) "" else initial?.look ?: "")) }
     var previewMode by remember { mutableStateOf(false) }
-    val bodyValues = listOf("Плечи" to shoulders, "Трапеции" to traps, "Дельтовидные мышцы" to deltoids, "Грудные мышцы" to chest, "Широчайшие мышцы спины" to back, "Бицепсы" to biceps, "Трицепсы" to triceps, "Предплечья" to forearms, "Пресс" to abs, "Косые мышцы живота" to obliques, "Талия" to waist, "Ягодичные мышцы" to glutes, "Бёдра" to thighs, "Квадрицепсы" to quadriceps, "Бицепс бедра" to hamstrings, "Икры" to calves)
+    val bodyValues = listOf("Грудь" to chestSize, "Ягодицы" to glutes, "Бёдра" to thighs, "Талия" to waist, "Ширина таза" to hips, "Живот" to belly)
     val description = listOf(
         "Кожа: $skin", "Цвет волос: $hairColor", "Причёска: $hairstyle", "Глаза: $eyes", "Лицо: $face", "Рост: ${height.toInt()}",
-        "Плечи: ${shoulders.toInt()} / 10", "Трапеции: ${traps.toInt()} / 10", "Дельтовидные мышцы: ${deltoids.toInt()} / 10", "Трицепсы: ${triceps.toInt()} / 10", "Косые мышцы живота: ${obliques.toInt()} / 10", "Квадрицепсы: ${quadriceps.toInt()} / 10", "Бицепс бедра: ${hamstrings.toInt()} / 10", "Грудные мышцы: ${chest.toInt()} / 10", "Спина: ${back.toInt()} / 10",
-        "Бицепсы: ${biceps.toInt()} / 10", "Предплечья: ${forearms.toInt()} / 10", "Пресс: ${abs.toInt()} / 10",
-        "Талия: ${waist.toInt()} / 10", "Ягодичные мышцы: ${glutes.toInt()} / 10", "Бёдра: ${thighs.toInt()} / 10",
-        "Икры: ${calves.toInt()} / 10", "Одежда: $clothing", "Аксессуары: $accessories", "Дополнительно: $extra"
+        "Грудь: ${chestSize.toInt()} / 10", "Форма груди: $chestShape", "Упругость груди: $chestFirmness", "Положение груди: $chestPosition",
+        "Ягодицы: ${glutes.toInt()} / 10", "Бёдра: ${thighs.toInt()} / 10", "Талия: ${waist.toInt()} / 10", "Ширина таза: ${hips.toInt()} / 10", "Живот: ${belly.toInt()} / 10", "Комплекция: $build", "Одежда: $clothing", "Аксессуары: $accessories", "Дополнительно: $extra"
     ).joinToString("\n")
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -322,7 +314,7 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
                 if (previewMode) {
                     Text("Предварительный просмотр", color = Pink, fontWeight = FontWeight.Bold)
                     Text("Схематичная проверка пропорций по выбранным параметрам. Это не готовая фотография и не 3D-модель.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                    BodyPreview(skin, shoulders, traps, deltoids, chest, back, biceps, triceps, forearms, abs, obliques, waist, glutes, thighs, quadriceps, hamstrings, calves)
+                    BodyPreview(skin, chestSize, waist, hips, glutes, thighs, belly)
                     Text("Параметры фигуры", color = Pink, fontWeight = FontWeight.Bold)
                     bodyValues.forEach { (label, value) -> Text("$label: ${value.toInt()}/10", style = MaterialTheme.typography.bodySmall) }
                     Text("Рост: ${height.toInt()} см", style = MaterialTheme.typography.bodySmall)
@@ -339,26 +331,20 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
                     CharacterChoice("Цвет глаз", eyes, listOf("Голубые", "Серые", "Зелёные", "Карие", "Янтарные", "Разные")) { eyes = it }
                     OutlinedTextField(face, { face = it }, label = { Text("Черты лица") }, modifier = Modifier.fillMaxWidth())
                     Divider()
-                    Text("Детальная настройка мышц и пропорций", color = Pink, fontWeight = FontWeight.Bold)
-                    Text("Каждая группа регулируется отдельно. 1 — минимальный объём, 10 — выраженный объём.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("Форма тела и пропорции", color = Pink, fontWeight = FontWeight.Bold)
+                    Text("Настраиваем именно внешний силуэт, а не отдельные мышцы.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     Text("Рост: ${height.toInt()} см")
                     Slider(value = height, onValueChange = { height = it }, valueRange = 140f..210f, steps = 69)
-                    MuscleSlider("Плечи", shoulders) { shoulders = it }
-                    MuscleSlider("Трапеции", traps) { traps = it }
-                    MuscleSlider("Дельтовидные мышцы", deltoids) { deltoids = it }
-                    MuscleSlider("Грудные мышцы", chest) { chest = it }
-                    MuscleSlider("Спина и ширина корпуса", back) { back = it }
-                    MuscleSlider("Бицепсы", biceps) { biceps = it }
-                    MuscleSlider("Трицепсы", triceps) { triceps = it }
-                    MuscleSlider("Предплечья", forearms) { forearms = it }
-                    MuscleSlider("Пресс", abs) { abs = it }
-                    MuscleSlider("Косые мышцы живота", obliques) { obliques = it }
-                    MuscleSlider("Талия", waist) { waist = it }
-                    MuscleSlider("Ягодичные мышцы", glutes) { glutes = it }
-                    MuscleSlider("Бёдра", thighs) { thighs = it }
-                    MuscleSlider("Квадрицепсы", quadriceps) { quadriceps = it }
-                    MuscleSlider("Бицепс бедра", hamstrings) { hamstrings = it }
-                    MuscleSlider("Икры", calves) { calves = it }
+                    MuscleSlider("Объём груди", chestSize) { chestSize = it }
+                    CharacterChoice("Форма груди", chestShape, listOf("Естественная", "Округлая", "Каплевидная", "Широкая")) { chestShape = it }
+                    CharacterChoice("Упругость груди", chestFirmness, listOf("Упругая", "Средняя", "Мягкая")) { chestFirmness = it }
+                    CharacterChoice("Положение груди", chestPosition, listOf("Высокое", "Естественное", "Слегка опущенное")) { chestPosition = it }
+                    MuscleSlider("Объём ягодиц", glutes) { glutes = it }
+                    MuscleSlider("Ширина и объём бёдер", thighs) { thighs = it }
+                    MuscleSlider("Ширина талии", waist) { waist = it }
+                    MuscleSlider("Ширина таза", hips) { hips = it }
+                    MuscleSlider("Объём живота", belly) { belly = it }
+                    CharacterChoice("Общая комплекция", build, listOf("Стройная", "Средняя", "Пышная", "Плотная", "Спортивная")) { build = it }
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
                         Column(Modifier.padding(10.dp)) {
                             Text("Быстрый просмотр пропорций", color = Pink, fontWeight = FontWeight.Bold)
@@ -397,7 +383,7 @@ private fun MuscleSlider(label: String, value: Float, onChange: (Float) -> Unit)
 }
 
 @Composable
-private fun BodyPreview(skin: String, shoulders: Float, traps: Float, deltoids: Float, chest: Float, back: Float, biceps: Float, triceps: Float, forearms: Float, abs: Float, obliques: Float, waist: Float, glutes: Float, thighs: Float, quadriceps: Float, hamstrings: Float, calves: Float) {
+private fun BodyPreview(skin: String, chest: Float, waist: Float, hips: Float, glutes: Float, thighs: Float, belly: Float) {
     val bodyColor = when (skin) {
         "Очень светлая" -> Color(0xFFFFDEC9)
         "Светлая" -> Color(0xFFEFC3A5)
@@ -406,37 +392,31 @@ private fun BodyPreview(skin: String, shoulders: Float, traps: Float, deltoids: 
         "Смуглая" -> Color(0xFF986044)
         else -> Color(0xFF68412F)
     }
-    Canvas(Modifier.fillMaxWidth().height(250.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(260.dp)) {
         val cx = size.width / 2f
         val u = size.width / 420f
-        val top = size.height * 0.06f
-        fun factor(v: Float) = 0.72f + v / 10f * 0.56f
-        val sh = 40f * u * factor(shoulders)
-        val cw = 30f * u * factor(chest)
-        val ww = 24f * u * (1.42f - waist / 20f)
-        val hw = 28f * u * factor(glutes)
-        val aw = 9f * u * factor(biceps)
-        val fw = 7f * u * factor(forearms)
-        val tw = 12f * u * factor(thighs)
-        val kw = 8f * u * factor(calves)
-        val head = 18f * u
-        drawOval(bodyColor, Offset(cx - head, top), Size(head * 2f, head * 2.2f))
-        drawRoundRect(bodyColor, Offset(cx - 8f*u, top + 39f*u), Size(16f*u, 18f*u), CornerRadius(5f*u))
-        drawRoundRect(bodyColor, Offset(cx - sh, top + 53f*u), Size(sh*2f, 35f*u), CornerRadius(16f*u))
-        drawRoundRect(bodyColor, Offset(cx - cw, top + 65f*u), Size(cw*2f, 45f*u), CornerRadius(14f*u))
-        drawRoundRect(bodyColor, Offset(cx - ww, top + 106f*u), Size(ww*2f, 39f*u), CornerRadius(10f*u))
-        drawRoundRect(bodyColor, Offset(cx - hw, top + 140f*u), Size(hw*2f, 33f*u), CornerRadius(12f*u))
-        listOf(-1f, 1f).forEach { side ->
-            drawRoundRect(bodyColor, Offset(cx + side*(sh + 2f*u) - aw/2f, top + 77f*u), Size(aw, 48f*u), CornerRadius(aw))
-            drawRoundRect(bodyColor, Offset(cx + side*(sh + 5f*u) - fw/2f, top + 119f*u), Size(fw, 43f*u), CornerRadius(fw))
-            drawOval(bodyColor, Offset(cx + side*(sh + 5f*u) - 6f*u, top + 157f*u), Size(12f*u, 15f*u))
-            drawRoundRect(bodyColor, Offset(cx + side*13f*u - tw/2f, top + 169f*u), Size(tw, 47f*u), CornerRadius(tw))
-            drawRoundRect(bodyColor, Offset(cx + side*13f*u - kw/2f, top + 211f*u), Size(kw, 31f*u), CornerRadius(kw))
+        val top = size.height * .04f
+        fun w(v: Float, base: Float) = base * (.72f + v / 10f * .56f) * u
+        val shoulder = 43f * u
+        val bust = w(chest, 34f)
+        val middle = w(waist, 27f)
+        val pelvis = w(hips, 36f)
+        val seat = w(glutes, 38f)
+        val leg = w(thighs, 18f)
+        val tummy = w(belly, 1f)
+        drawOval(bodyColor, Offset(cx-17f*u,top), Size(34f*u,39f*u))
+        drawRoundRect(bodyColor, Offset(cx-9f*u,top+36f*u), Size(18f*u,22f*u), CornerRadius(7f*u))
+        drawRoundRect(bodyColor, Offset(cx-shoulder,top+53f*u), Size(shoulder*2,62f*u), CornerRadius(24f*u))
+        drawOval(bodyColor, Offset(cx-bust,top+67f*u), Size(bust*2,49f*u))
+        drawRoundRect(bodyColor, Offset(cx-middle,top+108f*u), Size(middle*2+tummy,43f*u), CornerRadius(18f*u))
+        drawOval(bodyColor, Offset(cx-pelvis,top+142f*u), Size(pelvis*2,55f*u))
+        drawOval(bodyColor, Offset(cx-seat,top+150f*u), Size(seat*2,48f*u))
+        listOf(-1f,1f).forEach { side ->
+            drawRoundRect(bodyColor, Offset(cx+side*(shoulder+3f*u)-8f*u,top+76f*u), Size(16f*u,76f*u), CornerRadius(9f*u))
+            drawRoundRect(bodyColor, Offset(cx+side*15f*u-leg/2f,top+184f*u), Size(leg,54f*u), CornerRadius(leg/2f))
+            drawRoundRect(bodyColor, Offset(cx+side*15f*u-9f*u,top+231f*u), Size(18f*u,25f*u), CornerRadius(8f*u))
         }
-        // Visual cues for muscle definition; silhouette remains schematic.
-        val detail = Color.Black.copy(alpha = 0.12f + abs / 100f)
-        drawLine(detail, Offset(cx, top + 70f*u), Offset(cx, top + 137f*u), strokeWidth = 1.5f*u)
-        drawLine(Color.White.copy(alpha = 0.12f + back / 100f), Offset(cx - cw*0.55f, top + 91f*u), Offset(cx + cw*0.55f, top + 91f*u), strokeWidth = 1.5f*u)
+        drawLine(Color.White.copy(alpha=.22f), Offset(cx,top+112f*u), Offset(cx,top+145f*u), strokeWidth=1.2f*u)
     }
 }
 @Composable
