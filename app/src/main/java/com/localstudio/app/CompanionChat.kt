@@ -312,7 +312,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                                     if (autoPhoto) {
                                         status = "Она готовит фото к ответу…"
                                         try {
-                                            val photoPrompt = "Photorealistic candid snapshot of the same fictional adult woman. Character identity and appearance MUST match exactly: ${character.look}. Current moment/action: ${userText}. Her reaction and activity: ${answer}. Natural candid smartphone photo, realistic environment, coherent lighting. No extra accessories, no animal ears, no tail, no fantasy features unless explicitly in character description. Adult woman age ${character.age}."
+                                            val photoPrompt = "Photorealistic candid snapshot of the same fictional adult woman. Character identity and appearance MUST match exactly: ${character.look}. Current moment/action: ${userText}. Her reaction and activity: ${answer}. ${if (hotMode) "Tasteful sensual adult fashion editorial, elegant lingerie or revealing eveningwear, fully covered breasts, non-explicit pose, cinematic soft lighting." else "Natural candid smartphone photo, realistic environment, coherent lighting."} No extra accessories, no animal ears, no tail, no fantasy features unless explicitly in character description. Adult woman age ${character.age}."
                                             val file = makeCompanionPhoto(context, photoPrompt)
                                             updated = updated.toMutableList().also { it[ it.lastIndex ] = it.last().copy(mediaPath = file.absolutePath, mediaType = "image") }
                                             messages = updated
@@ -345,7 +345,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                                 if (autoPhoto) {
                                     status = "Она готовит фото к ответу…"
                                     try {
-                                        val photoPrompt = "Photorealistic candid snapshot of the same fictional adult woman. Character identity and appearance MUST match exactly: ${character.look}. Current moment/action: ${userText}. Her reaction and activity: ${answer}. Natural candid smartphone photo, realistic environment, coherent lighting. No extra accessories, no animal ears, no tail, no fantasy features unless explicitly in character description. Adult woman age ${character.age}."
+                                        val photoPrompt = "Photorealistic candid snapshot of the same fictional adult woman. Character identity and appearance MUST match exactly: ${character.look}. Current moment/action: ${userText}. Her reaction and activity: ${answer}. ${if (hotMode) "Tasteful sensual adult fashion editorial, elegant lingerie or revealing eveningwear, fully covered breasts, non-explicit pose, cinematic soft lighting." else "Natural candid smartphone photo, realistic environment, coherent lighting."} No extra accessories, no animal ears, no tail, no fantasy features unless explicitly in character description. Adult woman age ${character.age}."
                                         val file = makeCompanionPhoto(context, photoPrompt)
                                         updated = updated.toMutableList().also { it[it.lastIndex] = it.last().copy(mediaPath = file.absolutePath, mediaType = "image") }
                                         messages = updated
