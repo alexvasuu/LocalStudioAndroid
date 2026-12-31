@@ -96,29 +96,8 @@ private suspend fun askCompanion(
     } finally { connection.disconnect() }
 }
 
-private suspend fun makeCompanionPhoto(context: Context, prompt: String): File = withContext(Dispatchers.IO) {
-    val encoded = URLEncoder.encode(prompt, "UTF-8")
-    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=768&height=768&nologo=true&private=true&enhance=false")
-    val connection = (endpoint.openConnection() as HttpURLConnection).apply {
-        connectTimeout = 30000
-        readTimeout = 180000
-        setRequestProperty("Accept", "image/*")
-    }
-    try {
-        val status = connection.responseCode
-        if (status !in 200..299) {
-            val detail = (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(300) }
-            throw IllegalStateException("Фото API HTTP $status: $detail")
-        }
-        val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
-            ?: throw IllegalStateException("Сервис не вернул изображение.")
-        val folder = File(context.filesDir, "gallery").apply { mkdirs() }
-        val file = File(folder, "companion_${System.currentTimeMillis()}.jpg")
-        file.outputStream().use { if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it)) throw IllegalStateException("Не удалось сохранить фото.") }
-        bitmap.recycle()
-        file
-    } finally { connection.disconnect() }
-}
+private suspend fun makeCompanionPhoto(context: Context, prompt: String): File =
+    requestLocalStudioImage(context, prompt, 768, 768)
 
 @Composable
 internal fun CompanionChatScreen(context: Context, characters: List<Character>, onGenerated: () -> Unit) {
