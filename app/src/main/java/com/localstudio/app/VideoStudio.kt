@@ -32,115 +32,109 @@ internal suspend fun generateLocalStudioVideo(
     model: String,
     duration: Int
 ): File = withContext(Dispatchers.IO) {
-    require(apiKey.startsWith("sk_")) { "Введи действующий ключ Pollinations." }
+    require(apiKey.isNotBlank()) { "Введи бесплатный API-ключ Agnes AI." }
     require(prompt.isNotBlank()) { "Опиши сцену для видео." }
-    val endpoint = URL("https://gen.pollinations.ai/video/" + Uri.encode(prompt) + "?model=" + Uri.encode(model) + "&duration=" + duration)
-    fun open(url: String): HttpURLConnection =
+    require(model == "agnes-video-2.5-flash") { "Выбрана неподдерживаемая модель." }
+
+    fun open(url: String, method: String = "GET"): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 30000
-            readTimeout = 300000
-            requestMethod = "GET"
+            readTimeout = 180000
+            requestMethod = method
             instanceFollowRedirects = true
             setRequestProperty("Authorization", "Bearer $apiKey")
-            setRequestProperty("Accept", "video/mp4,video/*;q=0.9,application/octet-stream;q=0.8,application/json;q=0.7")
-            setRequestProperty("User-Agent", "VeloraAndroid/1.0.2")
+            setRequestProperty("Accept", "application/json,video/mp4,video/*;q=0.9,application/octet-stream;q=0.8")
+            setRequestProperty("User-Agent", "VeloraAndroid/1.0.3")
         }
 
-    var connection = open(endpoint.toString()).apply { setRequestProperty("Prefer", "respond-async") }
-    var mediaBytes: ByteArray? = null
+    var connection = open("https://apihub.agnes-ai.com/v1/videos", "POST")
+    var videoUrl = ""
     try {
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        val payload = JSONObject()
+            .put("model", "agnes-video-2.5-flash")
+            .put("prompt", prompt)
+            .put("seconds", duration.coerceIn(4, 12).toString())
+            .put("mode", "text")
+            .put("size", "720P")
+            .put("aspect_ratio", "16:9")
+        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
         val status = connection.responseCode
-        if (status in 200..299 && status != 202) {
-            val type = connection.contentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
-            if (type.startsWith("video/") || type == "application/octet-stream") {
-                mediaBytes = connection.inputStream.use { it.readBytes() }
-            } else {
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
-                val json = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
-                val url = json.optString("url").ifBlank { json.optJSONArray("data")?.optJSONObject(0)?.optString("url").orEmpty() }
-                if (url.isBlank()) throw IllegalStateException("Сервис принял запрос, но не вернул MP4 или ссылку на результат.")
-                connection.disconnect()
-                connection = open(url)
-                val downloadStatus = connection.responseCode
-                if (downloadStatus !in 200..299) throw IllegalStateException("Не удалось скачать видео (HTTP $downloadStatus).")
-                mediaBytes = connection.inputStream.use { it.readBytes() }
+        val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (status !in 200..299) {
+            val detail = try {
+                val json = JSONObject(body)
+                json.optString("detail").ifBlank { json.optString("message") }
+            } catch (_: Exception) { "" }
+            throw IllegalStateException(when (status) {
+                401, 403 -> "Agnes AI отклонил ключ. Проверь бесплатный API-ключ."
+                402 -> "Провайдер сообщил о платном доступе или нулевом балансе. Запрос остановлен; ничего не покупай."
+                429 -> "Достигнут бесплатный лимит запросов Agnes AI. Подожди сброса лимита."
+                400, 422 -> "Agnes AI отклонил параметры видео: " + detail.ifBlank { "проверь описание и длительность." }
+                in 500..599 -> "Сервис Agnes AI временно недоступен (HTTP $status)."
+                else -> "Ошибка Agnes AI HTTP $status."
+            })
+        }
+        val created = JSONObject(body)
+        val videoId = created.optString("video_id")
+        if (videoId.isBlank()) throw IllegalStateException("Agnes AI не вернул video_id для задания.")
+        connection.disconnect()
+
+        var completed = false
+        var failure = ""
+        for (attempt in 0 until 180) {
+            delay(2000)
+            connection = open("https://apihub.agnes-ai.com/agnesapi?video_id=" + Uri.encode(videoId) + "&model_name=agnes-video-2.5-flash")
+            val pollStatus = connection.responseCode
+            val pollBody = (if (pollStatus in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (pollStatus !in 200..299) {
+                if (pollStatus == 429) {
+                    connection.disconnect()
+                    delay(3000)
+                    continue
+                }
+                throw IllegalStateException("Не удалось проверить статус видео Agnes AI (HTTP $pollStatus).")
             }
-        } else if (status == 202) {
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            val json = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
-            val jobId = json.optString("id")
-            if (jobId.isBlank()) throw IllegalStateException("Pollinations вернул 202, но не указал ID задания.")
-            val location = connection.getHeaderField("Location")
-            val statusUrl = if (!location.isNullOrBlank()) {
-                if (location.startsWith("http")) location else "https://gen.pollinations.ai" + location
-            } else "https://gen.pollinations.ai/v1/jobs/" + jobId
-            connection.disconnect()
-            var finished = false
-            var failure = ""
-            for (attempt in 0 until 60) {
-                delay(5000)
-                connection = open(statusUrl)
-                val pollStatus = connection.responseCode
-                val pollBody = (if (pollStatus in 200..299) connection.inputStream else connection.errorStream)
-                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (pollStatus !in 200..299) {
-                    failure = "Не удалось проверить видео-задание (HTTP $pollStatus)."
+            val state = try { JSONObject(pollBody) } catch (_: Exception) { JSONObject() }
+            when (state.optString("status").lowercase()) {
+                "completed", "succeeded", "success" -> {
+                    videoUrl = state.optString("url")
+                    completed = videoUrl.isNotBlank()
+                    if (!completed) failure = "Задание завершено, но ссылка на MP4 отсутствует."
                     break
                 }
-                val state = try { JSONObject(pollBody) } catch (_: Exception) { JSONObject() }
-                when (state.optString("status").lowercase()) {
-                    "succeeded", "completed", "success" -> { finished = true; break }
-                    "failed", "error", "cancelled" -> {
-                        failure = state.optString("error").ifBlank { "Видеомодель завершила задание с ошибкой." }
-                        break
-                    }
+                "failed", "error", "cancelled" -> {
+                    failure = state.optString("error").ifBlank { "Agnes AI не смог завершить генерацию." }
+                    break
                 }
-                connection.disconnect()
             }
-            if (!finished) throw IllegalStateException(failure.ifBlank { "Видео ещё не готово через 5 минут. Попробуй позже; повторный запуск может создать новый платный запрос." })
             connection.disconnect()
-            connection = open("https://gen.pollinations.ai/v1/jobs/" + jobId + "/result")
-            val resultStatus = connection.responseCode
-            if (resultStatus !in 200..299) throw IllegalStateException("Задание завершено, но результат не удалось получить (HTTP $resultStatus).")
-            val resultType = connection.contentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
-            if (resultType.startsWith("video/") || resultType == "application/octet-stream") {
-                mediaBytes = connection.inputStream.use { it.readBytes() }
-            } else {
-                val resultBody = connection.inputStream.bufferedReader().use { it.readText() }
-                val resultJson = try { JSONObject(resultBody) } catch (_: Exception) { JSONObject() }
-                val url = resultJson.optString("url").ifBlank { resultJson.optString("result_url") }
-                if (url.isBlank()) throw IllegalStateException("Pollinations не вернул ссылку на MP4.")
-                connection.disconnect()
-                connection = open(url)
-                val downloadStatus = connection.responseCode
-                if (downloadStatus !in 200..299) throw IllegalStateException("Не удалось скачать готовое видео (HTTP $downloadStatus).")
-                mediaBytes = connection.inputStream.use { it.readBytes() }
-            }
-        } else {
-            val message = when (status) {
-                401, 403 -> "Ключ API недействителен или не имеет доступа. Проверь ключ Pollinations."
-                402 -> "Недостаточно баланса или модель требует оплату. Проверь баланс Pollinations."
-                404 -> "Маршрут или выбранная модель видеогенерации не найдены (HTTP 404)."
-                429 -> "Слишком много запросов. Подожди и попробуй снова."
-                in 500..599 -> "Сервис видео временно недоступен (HTTP $status)."
-                else -> "Ошибка видео API HTTP $status."
-            }
-            throw IllegalStateException(message)
         }
+        if (!completed) throw IllegalStateException(failure.ifBlank { "Видео не готово за 6 минут. Можно попробовать позже; повторно запрос автоматически не отправляется." })
+        connection.disconnect()
+        connection = open(videoUrl)
+        val downloadStatus = connection.responseCode
+        if (downloadStatus !in 200..299) throw IllegalStateException("Не удалось скачать готовое видео (HTTP $downloadStatus).")
+        val type = connection.contentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
+        if (type.isNotBlank() && !type.startsWith("video/") && type != "application/octet-stream") {
+            throw IllegalStateException("Agnes AI вернул файл неподдерживаемого типа: $type.")
+        }
+        val bytes = connection.inputStream.use { it.readBytes() }
+        if (bytes.size < 1024) throw IllegalStateException("Agnes AI вернул пустой или слишком маленький видеофайл.")
+        val hasMp4Header = bytes.size >= 8 &&
+            bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() &&
+            bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()
+        if (!hasMp4Header) throw IllegalStateException("Ответ Agnes AI не похож на MP4-видео.")
+        val folder = File(context.filesDir, "gallery").apply { mkdirs() }
+        val output = File(folder, "velora_video_" + System.currentTimeMillis() + ".mp4")
+        output.outputStream().use { it.write(bytes) }
+        output
     } finally {
         connection.disconnect()
     }
-
-    val bytes = mediaBytes ?: throw IllegalStateException("Сервис не вернул видеоданные.")
-    if (bytes.size < 1024) throw IllegalStateException("Сервис вернул пустой или слишком маленький видеофайл.")
-    val hasMp4Header = bytes.size >= 8 &&
-        bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() &&
-        bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()
-    if (!hasMp4Header) throw IllegalStateException("Ответ сервиса не похож на MP4-видео.")
-    val folder = File(context.filesDir, "gallery").apply { mkdirs() }
-    val output = File(folder, "velora_video_" + System.currentTimeMillis() + ".mp4")
-    output.outputStream().use { it.write(bytes) }
-    output
 }
 
 @Composable
@@ -148,7 +142,7 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
     val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf(initialPrompt) }
     var apiKey by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf("bytedance/seedance-2.0-fast") }
+    var model by remember { mutableStateOf("agnes-video-2.5-flash") }
     var duration by remember { mutableIntStateOf(5) }
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
@@ -161,17 +155,17 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                     Spacer(Modifier.width(8.dp))
                     Text("AI-видеостудия", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                 }
-                Text("Создание коротких MP4-клипов по текстовому описанию. Видео генерируется внешней моделью Pollinations; стоимость зависит от модели и длительности.", style = MaterialTheme.typography.bodySmall)
+                Text("Бесплатный режим Agnes AI: модель 720P, короткие клипы. Нужен бесплатный ключ Agnes AI; действуют лимиты скорости и доступности сервиса.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it.trim() },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Pollinations API key") },
-                    placeholder = { Text("sk_…") },
+                    label = { Text("Бесплатный API-ключ Agnes AI") },
+                    placeholder = { Text("Вставь ключ Agnes AI") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation()
                 )
-                Text("Ключ используется только в этой сессии и не сохраняется приложением. Получить его можно в кабинете Pollinations.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                Text("Создать бесплатный ключ: platform.agnes-ai.com. Не подключай платный план и не пополняй баланс. Ключ хранится только в памяти этой сессии.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
@@ -180,13 +174,7 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                     label = { Text("Опиши видео") },
                     placeholder = { Text("Кто в кадре, что делает, движение камеры, место, свет, стиль…") }
                 )
-                VideoChoice("Модель", model, listOf(
-                    "bytedance/seedance-2.0-fast",
-                    "google/veo-3.1-fast",
-                    "x-ai/grok-imagine-video-1.5-lite",
-                    "alibaba/wan-2.6",
-                    "kwaivgi/kling-v3.0-std"
-                )) { model = it; duration = if (it == "google/veo-3.1-fast") 4 else 5 }
+                Text("Модель: Agnes Video 2.5 Flash · 720P", style = MaterialTheme.typography.bodyMedium)
                 VideoChoice("Длительность", "$duration секунд", if (model == "google/veo-3.1-fast") listOf("4 секунд", "6 секунд", "8 секунд") else listOf("4 секунд", "5 секунд", "6 секунд", "8 секунд", "10 секунд")) {
                     duration = it.substringBefore(" ").toIntOrNull() ?: 5
                 }
@@ -232,8 +220,8 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
         }
         Card {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Важно о стоимости", fontWeight = FontWeight.Bold)
-                Text("Видеогенерация не является бесплатной гарантированной функцией. Pollinations требует API-ключ; доступность и цена зависят от баланса, модели и длительности. Перед запуском проверь стоимость в кабинете провайдера.", style = MaterialTheme.typography.bodySmall)
+                Text("Бесплатный доступ и ограничения", fontWeight = FontWeight.Bold)
+                Text("Используется бесплатный режим Agnes AI и модель Flash с временной нулевой ценой по опубликованной документации. У бесплатного доступа есть лимиты запросов и доступности; промоусловия могут измениться. Если сервис вернёт ошибку оплаты, Velora остановит запрос и не будет автоматически переключаться на платную модель.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
