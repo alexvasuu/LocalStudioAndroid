@@ -104,8 +104,11 @@ private suspend fun askCompanion(
     } finally { connection.disconnect() }
 }
 
-private suspend fun makeCompanionPhoto(context: Context, prompt: String, allowCommunitySharing: Boolean, character: Character): File =
-    requestLocalStudioImage(context, prompt, 768, 768, allowCommunitySharing = allowCommunitySharing, referenceImage = character.referenceImagePath.takeIf { it.isNotBlank() }?.let { File(it).takeIf(File::exists) })
+private suspend fun makeCompanionPhoto(context: Context, prompt: String, allowCommunitySharing: Boolean, character: Character): File {
+    val reference = character.referenceImagePath.takeIf { it.isNotBlank() }?.let { File(it).takeIf(File::exists) }
+        ?: throw IllegalStateException("У персонажа нет сохранённого референс-портрета. Сначала создай его во вкладке «Персонажи» — без исходного фото генератор не сможет удержать её лицо.")
+    return requestLocalStudioImage(context, prompt, 768, 768, allowCommunitySharing = allowCommunitySharing, referenceImage = reference)
+}
 
 @Composable
 internal fun CompanionChatScreen(context: Context, characters: List<Character>, onGenerated: () -> Unit) {
