@@ -26,55 +26,150 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import org.json.JSONObject
 import kotlin.random.Random
 
-internal suspend fun requestLocalStudioImage(context: Context, prompt: String, width: Int, height: Int, seed: Long = System.currentTimeMillis()): File = withContext(Dispatchers.IO) {
-    val encoded = Uri.encode(prompt)
-    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height")
-    val connection = (endpoint.openConnection() as HttpURLConnection).apply {
+internal suspend fun requestLocalStudioImage(
+    context: Context,
+    prompt: String,
+    width: Int,
+    height: Int,
+    seed: Long = System.currentTimeMillis(),
+    allowCommunitySharing: Boolean = false
+): File = withContext(Dispatchers.IO) {
+    require(allowCommunitySharing) {
+        "Сначала разреши отправку запроса в общедоступную сеть AI Horde. Там работают компьютеры добровольцев; анонимные запросы могут быть общедоступны."
+    }
+    val submit = (URL("https://aihorde.net/api/v2/generate/async").openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
-        readTimeout = 180000
+        readTimeout = 60000
+        requestMethod = "POST"
+        doOutput = true
+        setRequestProperty("apikey", "0000000000")
+        setRequestProperty("Client-Agent", "Velora:1.0.2:android")
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        setRequestProperty("Accept", "application/json")
+    }
+    val request = JSONObject()
+        .put("prompt", "$prompt ### blurry, low quality, deformed anatomy, extra fingers, watermark")
+        .put("params", JSONObject()
+            .put("width", width.coerceIn(256, 768))
+            .put("height", height.coerceIn(256, 768))
+            .put("steps", 25)
+            .put("cfg_scale", 7.0)
+            .put("n", 1)
+        )
+        .put("nsfw", false)
+        .put("censor_nsfw", true)
+        .put("r2", true)
+        .put("shared", true)
+    val requestId: String
+    try {
+        submit.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
+        val status = submit.responseCode
+        val body = (if (status in 200..299) submit.inputStream else submit.errorStream)
+            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (status !in 200..299) {
+            val apiMessage = try { JSONObject(body).optString("message").take(180) } catch (_: Exception) { "" }
+            throw IllegalStateException(when (status) {
+                400 -> "AI Horde отклонил параметры запроса (HTTP 400). \${apiMessage.ifBlank { "Попробуй изменить описание или размер." }}"
+                401, 403 -> "AI Horde отклонил анонимный доступ (HTTP $status)."
+                429 -> "AI Horde временно ограничил запросы. Подожди и попробуй позже."
+                in 500..599 -> "Сеть AI Horde временно недоступна (HTTP $status)."
+                else -> "Ошибка AI Horde HTTP $status."
+            })
+        }
+        requestId = JSONObject(body).optString("id")
+        if (requestId.isBlank()) throw IllegalStateException("AI Horde не вернул номер задания.")
+    } finally {
+        submit.disconnect()
+    }
+
+    var completed = false
+    var lastQueuePosition = -1
+    for (attempt in 0 until 180) {
+        delay(4000)
+        val check = (URL("https://aihorde.net/api/v2/generate/check/$requestId").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 20000
+            requestMethod = "GET"
+            setRequestProperty("Client-Agent", "Velora:1.0.2:android")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val status = check.responseCode
+            val body = (if (status in 200..299) check.inputStream else check.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) throw IllegalStateException("Не удалось проверить очередь AI Horde (HTTP $status).")
+            val json = JSONObject(body)
+            completed = json.optBoolean("done", false)
+            lastQueuePosition = json.optInt("queue_position", lastQueuePosition)
+            if (json.optBoolean("faulted", false)) {
+                throw IllegalStateException("Добровольный сервер не смог выполнить генерацию. Попробуй ещё раз.")
+            }
+        } finally {
+            check.disconnect()
+        }
+        if (completed) break
+    }
+    if (!completed) {
+        throw IllegalStateException(
+            if (lastQueuePosition >= 0) "Очередь AI Horde слишком длинная. Позиция в очереди: $lastQueuePosition. Попробуй позже."
+            else "AI Horde не успел выполнить задание за 12 минут. Попробуй позже."
+        )
+    }
+
+    val resultConnection = (URL("https://aihorde.net/api/v2/generate/status/$requestId").openConnection() as HttpURLConnection).apply {
+        connectTimeout = 15000
+        readTimeout = 30000
         requestMethod = "GET"
-        instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "VeloraAndroid/1.0.1")
-        setRequestProperty("Accept", "image/jpeg,image/png,image/webp")
+        setRequestProperty("Client-Agent", "Velora:1.0.2:android")
+        setRequestProperty("Accept", "application/json")
+    }
+    val imageUrl: String
+    try {
+        val status = resultConnection.responseCode
+        val body = (if (status in 200..299) resultConnection.inputStream else resultConnection.errorStream)
+            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (status !in 200..299) throw IllegalStateException("Не удалось получить результат AI Horde (HTTP $status).")
+        val generations = JSONObject(body).optJSONArray("generations")
+        imageUrl = generations?.optJSONObject(0)?.optString("img").orEmpty()
+        if (imageUrl.isBlank()) throw IllegalStateException("AI Horde завершил задание, но не вернул ссылку на изображение.")
+    } finally {
+        resultConnection.disconnect()
+    }
+
+    val imageConnection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 20000
+        readTimeout = 60000
+        requestMethod = "GET"
+        setRequestProperty("Accept", "image/*")
     }
     try {
-        val status = connection.responseCode
-        if (status !in 200..299) {
-            // Never expose arbitrary provider HTML/JS/binary error pages in the UI.
-            val message = when (status) {
-                402 -> "HTTP 402: бесплатный доступ сейчас недоступен или сервис требует оплату. Повторные запросы это ограничение не снимут."
-                401, 403 -> "HTTP $status: сервис отклонил запрос. Проверь доступ к генерации."
-                429 -> "HTTP 429: достигнут лимит запросов. Подожди и попробуй снова позже."
-                in 500..599 -> "Сервис изображений временно неисправен (HTTP $status). Попробуй позже."
-                400 -> "HTTP 400: бесплатный сервис отклонил запрос. Убраны необязательные параметры адреса; если ошибка повторится, вероятно, провайдер больше не принимает этот запрос."
-                404 -> "HTTP 404: бесплатный классический маршрут Pollinations недоступен. Новый API требует личный ключ и может расходовать баланс."
-                else -> "Сервис изображений вернул HTTP $status. Подробности ответа скрыты, чтобы не показывать технический мусор."
-            }
-            throw IllegalStateException(message)
+        val status = imageConnection.responseCode
+        if (status !in 200..299) throw IllegalStateException("Не удалось скачать изображение с сервера AI Horde (HTTP $status).")
+        val contentType = imageConnection.contentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
+        if (contentType.isNotBlank() && !contentType.startsWith("image/")) {
+            throw IllegalStateException("AI Horde вернул не изображение (тип $contentType).")
         }
-        val contentType = connection.contentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
-        if (contentType.isNotBlank() && !(contentType.startsWith("image/") || contentType == "application/octet-stream")) {
-            val detail = connection.inputStream.bufferedReader().use { it.readText().take(300) }
-            throw IllegalStateException("Вместо фотографии сервис вернул " + contentType + if (detail.isNotBlank()) ": $detail" else ".")
-        }
-        val bytes = connection.inputStream.use { it.readBytes() }
-        if (bytes.isEmpty()) throw IllegalStateException("Сервис вернул пустой ответ.")
+        val bytes = imageConnection.inputStream.use { it.readBytes() }
+        if (bytes.isEmpty()) throw IllegalStateException("AI Horde вернул пустой файл.")
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            ?: throw IllegalStateException("Ответ сервиса не является корректной картинкой. Попробуй ещё раз позже.")
+            ?: throw IllegalStateException("Полученный файл не удалось декодировать как изображение.")
         try {
             val folder = File(context.filesDir, "gallery").apply { mkdirs() }
             val output = File(folder, "velora_" + System.currentTimeMillis() + ".jpg")
             output.outputStream().use { stream ->
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) throw IllegalStateException("Не удалось сохранить файл.")
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
+                    throw IllegalStateException("Не удалось сохранить изображение.")
+                }
             }
             output
         } finally {
             bitmap.recycle()
         }
     } finally {
-        connection.disconnect()
+        imageConnection.disconnect()
     }
 }
 
