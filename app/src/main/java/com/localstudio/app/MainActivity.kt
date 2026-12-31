@@ -139,6 +139,7 @@ private fun StudioApp(
         }
     }
     if (!adultUserConfirmed) {
+        Box(Modifier.fillMaxSize().background(Ink))
         AlertDialog(
             onDismissRequest = {},
             title = { Text("Подтверждение возраста 18+") },
