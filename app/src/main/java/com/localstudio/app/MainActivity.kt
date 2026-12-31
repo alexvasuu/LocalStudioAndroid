@@ -63,12 +63,12 @@ class MainActivity : ComponentActivity() {
                         (0 until array.length()).mapNotNull { i ->
                             val item = array.getJSONObject(i)
                             val age = item.optString("age").toIntOrNull() ?: 0
-                            if (age < 18) null else Character(item.optString("name"), age.toString(), item.optString("look"), item.optBoolean("adultConfirmed", false))
+                            if (age < 18) null else Character(item.optString("name"), age.toString(), item.optString("look"), item.optBoolean("adultConfirmed", false), item.optString("referenceImagePath"))
                         }
                     },
                     saveCharacters = { list ->
                         val array = JSONArray()
-                        list.filter { (it.age.toIntOrNull() ?: 0) >= 18 }.forEach { c -> array.put(JSONObject().put("name", c.name).put("age", c.age).put("look", c.look).put("adultConfirmed", c.adultConfirmed)) }
+                        list.filter { (it.age.toIntOrNull() ?: 0) >= 18 }.forEach { c -> array.put(JSONObject().put("name", c.name).put("age", c.age).put("look", c.look).put("adultConfirmed", c.adultConfirmed).put("referenceImagePath", c.referenceImagePath)) }
                         prefs.edit().putString("characters", array.toString()).apply()
                     },
                     loadPrompt = { prefs.getString("last_prompt", "") ?: "" },
@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-internal data class Character(val name: String, val age: String, val look: String, val adultConfirmed: Boolean = false)
+internal data class Character(val name: String, val age: String, val look: String, val adultConfirmed: Boolean = false, val referenceImagePath: String = "")
 
 @Composable
 private fun StudioApp(
@@ -254,6 +254,7 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var sampleBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var sampleFile by remember { mutableStateOf(initial?.referenceImagePath?.takeIf { it.isNotBlank() }?.let { java.io.File(it).takeIf(java.io.File::exists) }) }
     var sampleLoading by remember { mutableStateOf(false) }
     var sampleMessage by remember { mutableStateOf("") }
     var communitySharingAccepted by remember { mutableStateOf(context.getSharedPreferences("local_studio", Context.MODE_PRIVATE).getBoolean("aihorde_sharing_accepted", false)) }
@@ -321,6 +322,7 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
                             try {
                                 val prompt = "Фотореалистичный портрет вымышленного совершеннолетнего персонажа, возраст $age лет. Внешность и параметры: $description. Нейтральная студийная поза, полный рост, простой спокойный фон. Точно соблюдай внешность и пропорции из описания. Персонаж однозначно взрослый."
                                 val file = requestLocalStudioImage(context, prompt, 576, 768, allowCommunitySharing = communitySharingAccepted)
+                                sampleFile = file
                                 sampleBitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
                                 sampleMessage = "Пробный образ готов. Если всё устраивает, сохрани персонажа."
                             } catch (e: Exception) { sampleMessage = "Не удалось создать пробный образ: ${e.message ?: "ошибка сервиса"}" }
@@ -388,7 +390,7 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
             }
         },
         confirmButton = {
-            if (previewMode) TextButton(enabled = name.isNotBlank() && (age.toIntOrNull() ?: 0) >= 18 && adultConfirmed, onClick = { onCreate(Character(name.trim(), age, description, true)) }) { Text("Всё верно — сохранить") }
+            if (previewMode) TextButton(enabled = name.isNotBlank() && (age.toIntOrNull() ?: 0) >= 18 && adultConfirmed, onClick = { onCreate(Character(name.trim(), age, description, true, sampleFile?.absolutePath ?: initial?.referenceImagePath.orEmpty())) }) { Text("Всё верно — сохранить") }
             else TextButton(enabled = name.isNotBlank() && (age.toIntOrNull() ?: 0) >= 18, onClick = { previewMode = true }) { Text("Проверить персонажа") }
         },
         dismissButton = {
