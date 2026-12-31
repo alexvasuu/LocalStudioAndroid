@@ -153,10 +153,21 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                 }
                 TextButton(onClick = { messages = emptyList(); persist(emptyList()) }, enabled = messages.isNotEmpty()) { Text("Очистить") }
             }
-            if (apiKey.isBlank()) {
-                OutlinedTextField(apiKey, { apiKey = it.trim() }, modifier = Modifier.fillMaxWidth(), label = { Text("Pollinations API-ключ (sk_…)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                Text("Ключ нужен для ИИ-ответов и фото. Он используется только в этой сессии. Создать ключ: enter.pollinations.ai", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-            }
+            OutlinedTextField(
+                value = apiKey,
+                onValueChange = { apiKey = it.trim() },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Pollinations API-ключ (sk_…)") },
+                placeholder = { Text("Вставь свой ключ") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation()
+            )
+            Text(
+                if (apiKey.startsWith("sk_")) "Ключ введён и действует только до закрытия приложения."
+                else "Ключ нужен для ИИ-чата. Он не сохраняется. Получить его можно на enter.pollinations.ai.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(checked = autoPhoto, onCheckedChange = { autoPhoto = it })
                 Column(Modifier.weight(1f)) {
