@@ -72,6 +72,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
+    var showPromptDetails by remember { mutableStateOf(false) }
     val size = when (aspect) {
         "Квадрат 1:1" -> 768 to 768
         "Пейзаж 4:3" -> 768 to 576
@@ -81,19 +82,20 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
     val selectedCharacter = characters.firstOrNull { it.name == chosen }
     val fullPrompt = buildString {
         if (selectedCharacter != null) {
-            appendLine("ГЛАВНЫЙ ОБЪЕКТ — СОХРАНИТЬ ИДЕНТИЧНОСТЬ ПЕРСОНАЖА.")
+            appendLine("ФОТОРЕАЛИСТИЧНЫЙ КАДР. ГЛАВНЫЙ ОБЪЕКТ — ВЫМЫШЛЕННЫЙ ПЕРСОНАЖ, СТРОГО СОВЕРШЕННОЛЕТНИЙ, ВОЗРАСТ ${selectedCharacter.age} ЛЕТ.")
             appendLine("Изобрази именно этого вымышленного совершеннолетнего персонажа, а не случайную модель.")
             appendLine("Имя: ${selectedCharacter.name}. Возраст: ${selectedCharacter.age} лет.")
-            appendLine("ТОЧНОЕ ОПИСАНИЕ ВНЕШНОСТИ: ${selectedCharacter.look}.")
+            appendLine("ВНЕШНОСТЬ ПЕРСОНАЖА (СОБЛЮДАТЬ): ${selectedCharacter.look}.")
             appendLine("Соблюдай описание буквально. Не меняй черты лица, форму и цвет волос, цвет глаз, телосложение, возраст и отличительные особенности. Не добавляй противоречащие описанию детали.")
-            appendLine("Пользовательское задание задаёт сцену, одежду, позу и окружение. Меняй эти элементы, сохраняя личность персонажа.")
+            appendLine("СОХРАНИ ВНЕШНОСТЬ И ПРОПОРЦИИ. Пользовательское описание ниже задаёт конкретную сцену, действие, одежду, позу, место и окружение. Изобрази именно указанное место и действие, не подменяй их случайной сценой.")
         }
-        appendLine("СЦЕНА И ДЕЙСТВИЕ:")
+        appendLine("СЦЕНА И ДЕЙСТВИЕ — ЭТО ГЛАВНОЕ ТРЕБОВАНИЕ ПОЛЬЗОВАТЕЛЯ:")
         appendLine(prompt.trim())
         appendLine("ВИЗУАЛЬНЫЙ СТИЛЬ: $style.")
         appendLine("ОСВЕЩЕНИЕ: $light.")
-        appendLine("КАЧЕСТВО: детализированное изображение, естественная анатомия, цельная композиция.")
-        if (negative.isNotBlank()) appendLine("ИСКЛЮЧИТЬ: $negative.")
+        appendLine("КАЧЕСТВО: реалистичная фотография, естественная анатомия, правдоподобное помещение и предметы, единая композиция. Персонаж выглядит взрослым.")
+        appendLine("ОБЯЗАТЕЛЬНО ИСКЛЮЧИТЬ: ребёнок, подросток, детские черты лица, несовершеннолетний, случайная смена персонажа, несоответствие заданному месту и действию.")
+        if (negative.isNotBlank()) appendLine("ДОПОЛНИТЕЛЬНО ИСКЛЮЧИТЬ: $negative.")
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
@@ -135,8 +137,8 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                     Text(if (running) "Генерирую…" else "Сгенерировать изображение")
                 }
                 if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-                Text("ПРОМПТ, КОТОРЫЙ ОТПРАВЛЯЕТСЯ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
-                Text(fullPrompt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { showPromptDetails = !showPromptDetails }) { Text(if (showPromptDetails) "Скрыть технический промпт" else "Показать технический промпт") }
+                if (showPromptDetails) Text(fullPrompt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 preview?.let { Image(it.asImageBitmap(), contentDescription = "Результат генерации", modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)) }
             }
         }
