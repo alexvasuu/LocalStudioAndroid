@@ -96,7 +96,7 @@ private fun StudioApp(
         containerColor = Ink,
         bottomBar = {
             NavigationBar(containerColor = Panel) {
-                NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Студия") })
+                NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Чат") })
                 NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Персонажи") })
                 NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.Collections, null) }, label = { Text("Галерея") })
                 NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Видео") })
@@ -116,10 +116,10 @@ private fun StudioApp(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Text(listOf("Твоя творческая студия", "Мои персонажи", "Галерея", "Видеостудия", "Настройки")[tab], style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(listOf("Твой чат", "Мои персонажи", "Галерея", "Видеостудия", "Настройки")[tab], style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(14.dp))
             when (tab) {
-                0 -> ImageStudioScreen(context, characters, loadPrompt(), savePrompt, onGenerated = { gallery = localStudioGallery(context) })
+                0 -> CompanionChatScreen(context, characters, onGenerated = { gallery = localStudioGallery(context) })
                 1 -> CharactersScreen(characters, onCreate = { showCreate = true }, onEdit = { editingCharacter = it })
                 2 -> LocalStudioGallery(context, gallery, onRefresh = { gallery = localStudioGallery(context) })
                 3 -> VideoStudioScreen(context, loadPrompt(), onGenerated = { gallery = localStudioGallery(context) })
@@ -261,7 +261,7 @@ private fun SettingsScreen() {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(18.dp)) {
                 Text("Версия", fontWeight = FontWeight.Bold)
-                Text("Local Studio 0.6.0 • Android 8.0+", color = Muted)
+                Text("Local Studio 0.7.0 • Android 8.0+", color = Muted)
             }
         }
     }
@@ -313,12 +313,16 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
     var clothing by remember { mutableStateOf(oldValue("Одежда", "Повседневная")) }
     var accessories by remember { mutableStateOf(oldValue("Аксессуары", "Без аксессуаров")) }
     var extra by remember { mutableStateOf(oldValue("Дополнительно", if (initial?.look?.contains(":") == true) "" else initial?.look ?: "")) }
+    var personality by remember { mutableStateOf(oldValue("Характер", "Добрая, уверенная, с чувством юмора")) }
+    var speechStyle by remember { mutableStateOf(oldValue("Манера общения", "Живая, тёплая, естественная")) }
+    var interests by remember { mutableStateOf(oldValue("Интересы", "Музыка, прогулки, кино")) }
+    var relationship by remember { mutableStateOf(oldValue("Отношение", "Дружелюбное знакомство")) }
     var previewMode by remember { mutableStateOf(false) }
     val bodyValues = listOf("Грудь" to chestSize, "Ягодицы" to glutes, "Бёдра" to thighs, "Талия" to waist, "Ширина таза" to hips, "Живот" to belly)
     val description = listOf(
         "Кожа: $skin", "Цвет волос: $hairColor", "Причёска: $hairstyle", "Глаза: $eyes", "Лицо: $face", "Рост: ${height.toInt()}",
         "Грудь: ${chestSize.toInt()} / 10", "Форма груди: $chestShape", "Упругость груди: $chestFirmness", "Положение груди: $chestPosition",
-        "Ягодицы: ${glutes.toInt()} / 10", "Бёдра: ${thighs.toInt()} / 10", "Талия: ${waist.toInt()} / 10", "Ширина таза: ${hips.toInt()} / 10", "Живот: ${belly.toInt()} / 10", "Комплекция: $build", "Одежда: $clothing", "Аксессуары: $accessories", "Дополнительно: $extra"
+        "Ягодицы: ${glutes.toInt()} / 10", "Бёдра: ${thighs.toInt()} / 10", "Талия: ${waist.toInt()} / 10", "Ширина таза: ${hips.toInt()} / 10", "Живот: ${belly.toInt()} / 10", "Комплекция: $build", "Одежда: $clothing", "Аксессуары: $accessories", "Характер: $personality", "Манера общения: $speechStyle", "Интересы: $interests", "Отношение: $relationship", "Дополнительно: $extra"
     ).joinToString("\n")
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -390,6 +394,12 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
                     OutlinedTextField(clothing, { clothing = it }, label = { Text("Одежда и стиль") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(accessories, { accessories = it }, label = { Text("Аксессуары") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(extra, { extra = it }, label = { Text("Особые приметы / дополнительно") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    Divider()
+                    Text("Личность для ИИ-чата", color = Pink, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(personality, { personality = it }, label = { Text("Характер") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(speechStyle, { speechStyle = it }, label = { Text("Манера общения") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(interests, { interests = it }, label = { Text("Интересы и увлечения") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    CharacterChoice("Отношение к пользователю", relationship, listOf("Дружелюбное знакомство", "Близкая подруга", "Романтический интерес", "Уже давно вместе", "Нейтральное общение")) { relationship = it }
                 }
             }
         },
