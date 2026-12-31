@@ -61,7 +61,7 @@ internal suspend fun requestLocalStudioImage(context: Context, prompt: String, w
 }
 
 internal fun localStudioGallery(context: Context): List<File> =
-    File(context.filesDir, "gallery").listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("jpg", "jpeg", "png", "webp") }?.sortedByDescending { it.lastModified() } ?: emptyList()
+    File(context.filesDir, "gallery").listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("jpg", "jpeg", "png", "webp", "mp4") }?.sortedByDescending { it.lastModified() } ?: emptyList()
 
 @Composable
 internal fun ImageStudioScreen(context: Context, characters: List<Character>, initialPrompt: String, onSavePrompt: (String) -> Unit, onGenerated: () -> Unit) {
@@ -201,7 +201,9 @@ internal fun LocalStudioGallery(context: Context, files: List<File>, onRefresh: 
                 val bitmap = remember(file.absolutePath, file.lastModified()) { BitmapFactory.decodeFile(file.absolutePath) }
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = file.name, modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp))
+                        if (file.extension.equals("mp4", ignoreCase = true)) {
+                            androidx.compose.ui.viewinterop.AndroidView(factory = { ctx -> android.widget.VideoView(ctx).apply { setVideoURI(android.net.Uri.fromFile(file)); setMediaController(android.widget.MediaController(ctx).also { c -> c.setAnchorView(this) }) } }, modifier = Modifier.fillMaxWidth().height(240.dp))
+                        } else if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = file.name, modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp))
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Text(file.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                             IconButton(onClick = { file.delete(); onRefresh() }) { Icon(Icons.Default.Delete, contentDescription = "Удалить") }
