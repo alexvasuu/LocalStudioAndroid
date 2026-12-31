@@ -77,6 +77,7 @@ private fun StudioApp(
     var tab by remember { mutableIntStateOf(0) }
     var characters by remember { mutableStateOf(loadCharacters()) }
     var showCreate by remember { mutableStateOf(false) }
+    var editingCharacter by remember { mutableStateOf<Character?>(null) }
     var gallery by remember { mutableStateOf(localStudioGallery(context)) }
     Scaffold(
         containerColor = Ink,
@@ -105,7 +106,7 @@ private fun StudioApp(
             Spacer(Modifier.height(14.dp))
             when (tab) {
                 0 -> ImageStudioScreen(context, characters, loadPrompt(), savePrompt, onGenerated = { gallery = localStudioGallery(context) })
-                1 -> CharactersScreen(characters, onCreate = { showCreate = true })
+                1 -> CharactersScreen(characters, onCreate = { showCreate = true }, onEdit = { editingCharacter = it })
                 2 -> LocalStudioGallery(context, gallery, onRefresh = { gallery = localStudioGallery(context) })
                 else -> SettingsScreen()
             }
@@ -117,6 +118,13 @@ private fun StudioApp(
             saveCharacters(characters)
             showCreate = false
             tab = 1
+        })
+    }
+    editingCharacter?.let { current ->
+        CreateCharacterDialog(initial = current, onDismiss = { editingCharacter = null }, onCreate = { updated ->
+            characters = characters.map { if (it === current || it == current) updated else it }
+            saveCharacters(characters)
+            editingCharacter = null
         })
     }
 }
@@ -201,7 +209,7 @@ private fun StatCard(title: String, value: String, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun CharactersScreen(characters: List<Character>, onCreate: () -> Unit) {
+private fun CharactersScreen(characters: List<Character>, onCreate: () -> Unit, onEdit: (Character) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Button(onClick = onCreate, modifier = Modifier.fillMaxWidth()) { Text("＋  Новый персонаж") }
         if (characters.isEmpty()) EmptyState("Пока здесь пусто", "Создай первого персонажа — он сохранится на этом телефоне.")
@@ -217,6 +225,8 @@ private fun CharactersScreen(characters: List<Character>, onCreate: () -> Unit) 
                             Text(c.name, fontWeight = FontWeight.Bold)
                             Text(c.age + " лет • " + c.look, color = Muted, style = MaterialTheme.typography.bodySmall)
                         }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { onEdit(c) }) { Text("Изменить") }
                     }
                 }
             }
@@ -256,13 +266,13 @@ private fun EmptyState(title: String, subtitle: String) {
 }
 
 @Composable
-private fun CreateCharacterDialog(onDismiss: () -> Unit, onCreate: (Character) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var age by remember { mutableStateOf("25") }
-    var look by remember { mutableStateOf("") }
+private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> Unit, onCreate: (Character) -> Unit) {
+    var name by remember { mutableStateOf(initial?.name ?: "") }
+    var age by remember { mutableStateOf(initial?.age ?: "25") }
+    var look by remember { mutableStateOf(initial?.look ?: "") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Новый персонаж") },
+        title = { Text(if (initial == null) "Новый персонаж" else "Редактировать персонажа") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Имя персонажа") }, singleLine = true)
