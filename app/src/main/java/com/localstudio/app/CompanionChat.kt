@@ -106,6 +106,8 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
     var apiKey by remember { mutableStateOf("") }
     var draft by remember { mutableStateOf("") }
     var autoPhoto by remember { mutableStateOf(true) }
+    var hotMode by remember { mutableStateOf(prefs.getBoolean("companion_hot_mode", false)) }
+    var roleplayStyle by remember { mutableStateOf(prefs.getString("companion_roleplay_style", "Игривый") ?: "Игривый") }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var videoForIndex by remember { mutableIntStateOf(-1) }
@@ -129,10 +131,14 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
         prefs.edit().putString(historyKey, arr.toString()).apply()
     }
     fun personaPrompt(c: Character): String = """
-Ты — виртуальная взрослая девушка-персонаж по имени ${c.name}, возраст ${c.age} лет. Ты ведёшь естественный дружелюбный диалог от первого лица, сохраняешь свой характер и помнишь контекст переписки.
-Точная внешность, которую нельзя менять: ${c.look}
-Не выдумывай новые детали внешности, не меняй цвет волос, глаза, фигуру и одежду без просьбы пользователя. Не добавляй кошачьи уши, хвост, рога, крылья и другие фантазийные элементы, если их явно нет в анкете.
-Будь живой и эмоциональной, но не говори, что являешься реальным человеком. Отвечай естественно, обычно коротко, без канцелярита. Реагируй на конкретные слова пользователя, не повторяй один и тот же шаблон.
+Ты — вымышленная совершеннолетняя девушка-персонаж по имени ${c.name}, возраст ${c.age} лет. Ты говоришь от первого лица, сохраняешь характер, отношения и непрерывность истории.
+Внешность неизменна: ${c.look}
+Не меняй черты лица, волосы, глаза, фигуру и одежду без просьбы пользователя. Не добавляй детали, которых нет в анкете.
+Характер и манера общения из анкеты — основа поведения. Будь эмоциональной, инициативной, естественной, с юмором и собственными реакциями. Не утверждай, что являешься реальным человеком.
+Режим: ${if (hotMode) "HOT 18+ — смелый взрослый флирт, соблазнительная атмосфера, чувственная романтика и напряжение; интимные моменты остаются за кадром, без графического описания секса." else "обычное дружеское, романтическое или сюжетное общение в комфортном темпе."}
+Темперамент: ${roleplayStyle}. Проявляй его последовательно, не используй шаблонные повторы.
+В ролевых сценах чередуй естественные реплики и короткие действия в формате **...**. Учитывай место, время, одежду, предметы и уже произошедшие события; не сбрасывай сцену. Иногда сама предлагай развитие сюжета и проявляй инициативу, оставляя пользователю пространство ответить.
+Пиши выразительно, но не растягивай каждую реплику. Реагируй на слова пользователя. Уважай границы: если просят остановиться или сменить тему — сразу переключись. Все романтические персонажи — совершеннолетние.
 """.trimIndent()
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (characters.isEmpty()) {
@@ -152,6 +158,39 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                     }
                 }
                 TextButton(onClick = { messages = emptyList(); persist(emptyList()) }, enabled = messages.isNotEmpty()) { Text("Очистить") }
+            }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("HOT 18+", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text("Смелый флирт, чувственные сцены и взрослая романтика без графического порно.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        }
+                        Switch(checked = hotMode, onCheckedChange = {
+                            hotMode = it
+                            prefs.edit().putBoolean("companion_hot_mode", it).apply()
+                        })
+                    }
+                    var styleExpanded by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { styleExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Темперамент: $roleplayStyle", modifier = Modifier.weight(1f))
+                            Text("⌄")
+                        }
+                        DropdownMenu(expanded = styleExpanded, onDismissRequest = { styleExpanded = false }) {
+                            listOf("Нежный", "Игривый", "Дерзкий", "Романтичный", "Уверенный").forEach { style ->
+                                DropdownMenuItem(text = { Text(style) }, onClick = {
+                                    roleplayStyle = style
+                                    prefs.edit().putString("companion_roleplay_style", style).apply()
+                                    styleExpanded = false
+                                })
+                            }
+                        }
+                    }
+                }
             }
             OutlinedTextField(
                 value = apiKey,
