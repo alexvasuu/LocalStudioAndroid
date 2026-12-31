@@ -315,7 +315,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                                     status = "Она готовит фото к ответу…"
                                     try {
                                         val photoPrompt = "Photorealistic candid snapshot of the same fictional adult woman. Character identity and appearance MUST match exactly: ${character.look}. Current moment/action: ${userText}. Her reaction and activity: ${answer}. Natural candid smartphone photo, realistic environment, coherent lighting. No extra accessories, no animal ears, no tail, no fantasy features unless explicitly in character description. Adult woman age ${character.age}."
-                                        val file = makeCompanionPhoto(context, apiKey, photoPrompt)
+                                        val file = makeCompanionPhoto(context, photoPrompt)
                                         updated = updated.toMutableList().also { it[it.lastIndex] = it.last().copy(mediaPath = file.absolutePath, mediaType = "image") }
                                         messages = updated
                                         persist(updated)
