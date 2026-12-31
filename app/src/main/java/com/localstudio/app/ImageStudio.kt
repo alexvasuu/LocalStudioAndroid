@@ -30,28 +30,27 @@ import kotlin.random.Random
 
 internal suspend fun requestLocalStudioImage(context: Context, prompt: String, width: Int, height: Int, seed: Long = System.currentTimeMillis()): File = withContext(Dispatchers.IO) {
     val encoded = Uri.encode(prompt)
-    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height&seed=$seed&nologo=true&private=true&enhance=false")
+    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height")
     val connection = (endpoint.openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
         readTimeout = 180000
         requestMethod = "GET"
         instanceFollowRedirects = true
         setRequestProperty("User-Agent", "VeloraAndroid/1.0.1")
-        setRequestProperty("Accept", "image/jpeg,image/png,image/webp,image/*;q=0.9,*/*;q=0.1")
+        setRequestProperty("Accept", "image/jpeg,image/png,image/webp")
     }
     try {
         val status = connection.responseCode
         if (status !in 200..299) {
-            val detail = try {
-                connection.errorStream?.bufferedReader()?.use { it.readText().take(500) }
-            } catch (_: Exception) { null }
+            // Never expose arbitrary provider HTML/JS/binary error pages in the UI.
             val message = when (status) {
                 402 -> "HTTP 402: бесплатный доступ сейчас недоступен или сервис требует оплату. Повторные запросы это ограничение не снимут."
                 401, 403 -> "HTTP $status: сервис отклонил запрос. Проверь доступ к генерации."
-                429 -> "HTTP 429: достигнут лимит запросов. Подожди около 45 секунд и попробуй снова."
+                429 -> "HTTP 429: достигнут лимит запросов. Подожди и попробуй снова позже."
                 in 500..599 -> "Сервис изображений временно неисправен (HTTP $status). Попробуй позже."
-                404 -> "HTTP 404: классический адрес Pollinations сейчас не отвечает. Это проблема маршрута провайдера, а не текста запроса. Новый API требует личный ключ и может расходовать баланс."
-                else -> "Сервис изображений вернул HTTP " + status + (detail?.let { ": " + it } ?: ".")
+                400 -> "HTTP 400: бесплатный сервис отклонил запрос. Убраны необязательные параметры адреса; если ошибка повторится, вероятно, провайдер больше не принимает этот запрос."
+                404 -> "HTTP 404: бесплатный классический маршрут Pollinations недоступен. Новый API требует личный ключ и может расходовать баланс."
+                else -> "Сервис изображений вернул HTTP $status. Подробности ответа скрыты, чтобы не показывать технический мусор."
             }
             throw IllegalStateException(message)
         }
