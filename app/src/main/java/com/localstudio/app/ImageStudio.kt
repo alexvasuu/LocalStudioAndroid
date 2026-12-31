@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -35,7 +36,8 @@ internal suspend fun requestLocalStudioImage(
     width: Int,
     height: Int,
     seed: Long = System.currentTimeMillis(),
-    allowCommunitySharing: Boolean = false
+    allowCommunitySharing: Boolean = false,
+    referenceImage: File? = null
 ): File = withContext(Dispatchers.IO) {
     require(allowCommunitySharing) {
         "Сначала разреши отправку запроса в общедоступную сеть AI Horde. Там работают компьютеры добровольцев; анонимные запросы могут быть общедоступны."
@@ -50,20 +52,36 @@ internal suspend fun requestLocalStudioImage(
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
         setRequestProperty("Accept", "application/json")
     }
+    val params = JSONObject()
+        .put("width", (((width.coerceIn(256, 768) + 32) / 64) * 64).coerceIn(256, 768))
+        .put("height", (((height.coerceIn(256, 768) + 32) / 64) * 64).coerceIn(256, 768))
+        .put("steps", 30)
+        .put("seed", seed.toString())
+        .put("cfg_scale", 7.5)
+        .put("n", 1)
     val request = JSONObject()
-        .put("prompt", "$prompt ### blurry, low quality, deformed anatomy, extra fingers, watermark")
-        .put("params", JSONObject()
-            .put("width", (((width.coerceIn(256, 768) + 32) / 64) * 64).coerceIn(256, 768))
-            .put("height", (((height.coerceIn(256, 768) + 32) / 64) * 64).coerceIn(256, 768))
-            .put("steps", 25)
-            .put("seed", seed.toString())
-            .put("cfg_scale", 7.0)
-            .put("n", 1)
-        )
+        .put("prompt", "$prompt ### blurry, low quality, deformed anatomy, extra fingers, watermark, inconsistent face, different person")
+        .put("params", params)
         .put("nsfw", false)
         .put("censor_nsfw", true)
         .put("r2", true)
         .put("shared", true)
+    referenceImage?.takeIf { it.exists() && it.length() > 0 }?.let { reference ->
+        val sourceBitmap = BitmapFactory.decodeFile(reference.absolutePath)
+            ?: throw IllegalStateException("Не удалось открыть референс персонажа.")
+        val encoded = try {
+            val output = java.io.ByteArrayOutputStream()
+            if (!sourceBitmap.compress(Bitmap.CompressFormat.WEBP, 90, output)) {
+                throw IllegalStateException("Не удалось подготовить референс персонажа.")
+            }
+            Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+        } finally {
+            sourceBitmap.recycle()
+        }
+        request.put("source_image", encoded)
+        request.put("source_processing", "img2img")
+        params.put("denoising_strength", 0.42)
+    }
     val requestId: String
     try {
         submit.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
@@ -237,7 +255,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                 SimpleChoice("Освещение", light, listOf("Мягкий студийный свет", "Золотой час", "Неоновый свет", "Дневной свет", "Драматичный свет")) { light = it }
                 OutlinedTextField(negative, { negative = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Негативный запрос") })
                 if (selectedCharacter != null) {
-                    Text("Выбран персонаж: ${selectedCharacter.name}. Для максимально точного сходства нужен референс — один текст не гарантирует одинаковую внешность между генерациями.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    Text("Выбран персонаж: ${selectedCharacter.name}. Для сохранения лица используется сохранённый референс персонажа в режиме img2img. Это повышает сходство, но не гарантирует пиксельную идентичность.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 }
                 Button(onClick = {
                     running = true
@@ -249,7 +267,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                             repeat(imageCount) { index ->
                                 status = "Отправляю фото ${index + 1} из $imageCount в очередь AI Horde…"
                                 val variationPrompt = "$fullPrompt\nВАРИАНТ КАДРА ${index + 1}: сохрани все черты персонажа и требования сцены, измени только естественный ракурс камеры, небольшую вариацию позы и момент съёмки. Не меняй внешность, одежду или место."
-                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted)
+                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted, referenceImage = selectedCharacter?.referenceImagePath?.takeIf { it.isNotBlank() }?.let { File(it).takeIf(File::exists) })
                                 val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
                                 if (bitmap != null) generated.add(bitmap)
                                 previews = generated.toList()
