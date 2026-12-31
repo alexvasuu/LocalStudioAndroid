@@ -230,7 +230,7 @@ private fun SettingsScreen() {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(18.dp)) {
                 Text("Версия", fontWeight = FontWeight.Bold)
-                Text("Velora 1.0.1 • Android 8.0+", color = Muted)
+                Text("Velora 1.0.3 • Android 8.0+", color = Muted)
             }
         }
     }
@@ -255,6 +255,12 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
     val scope = rememberCoroutineScope()
     var sampleBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var sampleFile by remember { mutableStateOf(initial?.referenceImagePath?.takeIf { it.isNotBlank() }?.let { java.io.File(it).takeIf(java.io.File::exists) }) }
+    LaunchedEffect(initial?.referenceImagePath) {
+        val existing = sampleFile
+        if (sampleBitmap == null && existing != null) {
+            sampleBitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(existing.absolutePath) }
+        }
+    }
     var sampleLoading by remember { mutableStateOf(false) }
     var sampleMessage by remember { mutableStateOf("") }
     var communitySharingAccepted by remember { mutableStateOf(context.getSharedPreferences("local_studio", Context.MODE_PRIVATE).getBoolean("aihorde_sharing_accepted", false)) }
