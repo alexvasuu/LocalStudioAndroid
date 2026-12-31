@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import org.json.JSONObject
 
 internal suspend fun generateLocalStudioVideo(
     context: Context,
@@ -31,47 +32,115 @@ internal suspend fun generateLocalStudioVideo(
     model: String,
     duration: Int
 ): File = withContext(Dispatchers.IO) {
-    val encoded = Uri.encode(prompt)
-    val endpoint = URL("https://gen.pollinations.ai/video/$encoded?model=$model&duration=$duration")
-    val connection = (endpoint.openConnection() as HttpURLConnection).apply {
-        connectTimeout = 30000
-        readTimeout = 300000
-        requestMethod = "GET"
-        instanceFollowRedirects = true
-        setRequestProperty("Authorization", "Bearer $apiKey")
-        setRequestProperty("Accept", "video/mp4,video/*;q=0.9,application/octet-stream;q=0.8")
-        setRequestProperty("User-Agent", "VeloraAndroid/1.0.2")
-    }
+    require(apiKey.startsWith("sk_")) { "Введи действующий ключ Pollinations." }
+    require(prompt.isNotBlank()) { "Опиши сцену для видео." }
+    val endpoint = URL("https://gen.pollinations.ai/video/" + Uri.encode(prompt) + "?model=" + Uri.encode(model) + "&duration=" + duration)
+    fun open(url: String): HttpURLConnection =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 30000
+            readTimeout = 300000
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("Accept", "video/mp4,video/*;q=0.9,application/octet-stream;q=0.8,application/json;q=0.7")
+            setRequestProperty("User-Agent", "VeloraAndroid/1.0.2")
+        }
+
+    var connection = open(endpoint.toString()).apply { setRequestProperty("Prefer", "respond-async") }
+    var mediaBytes: ByteArray? = null
     try {
         val status = connection.responseCode
-        if (status !in 200..299) {
+        if (status in 200..299 && status != 202) {
+            val type = connection.contentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
+            if (type.startsWith("video/") || type == "application/octet-stream") {
+                mediaBytes = connection.inputStream.use { it.readBytes() }
+            } else {
+                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                val json = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
+                val url = json.optString("url").ifBlank { json.optJSONArray("data")?.optJSONObject(0)?.optString("url").orEmpty() }
+                if (url.isBlank()) throw IllegalStateException("Сервис принял запрос, но не вернул MP4 или ссылку на результат.")
+                connection.disconnect()
+                connection = open(url)
+                val downloadStatus = connection.responseCode
+                if (downloadStatus !in 200..299) throw IllegalStateException("Не удалось скачать видео (HTTP $downloadStatus).")
+                mediaBytes = connection.inputStream.use { it.readBytes() }
+            }
+        } else if (status == 202) {
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            val json = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
+            val jobId = json.optString("id")
+            if (jobId.isBlank()) throw IllegalStateException("Pollinations вернул 202, но не указал ID задания.")
+            val location = connection.getHeaderField("Location")
+            val statusUrl = if (!location.isNullOrBlank()) {
+                if (location.startsWith("http")) location else "https://gen.pollinations.ai" + location
+            } else "https://gen.pollinations.ai/v1/jobs/" + jobId
+            connection.disconnect()
+            var finished = false
+            var failure = ""
+            for (attempt in 0 until 60) {
+                delay(5000)
+                connection = open(statusUrl)
+                val pollStatus = connection.responseCode
+                val pollBody = (if (pollStatus in 200..299) connection.inputStream else connection.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (pollStatus !in 200..299) {
+                    failure = "Не удалось проверить видео-задание (HTTP $pollStatus)."
+                    break
+                }
+                val state = try { JSONObject(pollBody) } catch (_: Exception) { JSONObject() }
+                when (state.optString("status").lowercase()) {
+                    "succeeded", "completed", "success" -> { finished = true; break }
+                    "failed", "error", "cancelled" -> {
+                        failure = state.optString("error").ifBlank { "Видеомодель завершила задание с ошибкой." }
+                        break
+                    }
+                }
+                connection.disconnect()
+            }
+            if (!finished) throw IllegalStateException(failure.ifBlank { "Видео ещё не готово через 5 минут. Попробуй позже; повторный запуск может создать новый платный запрос." })
+            connection.disconnect()
+            connection = open("https://gen.pollinations.ai/v1/jobs/" + jobId + "/result")
+            val resultStatus = connection.responseCode
+            if (resultStatus !in 200..299) throw IllegalStateException("Задание завершено, но результат не удалось получить (HTTP $resultStatus).")
+            val resultType = connection.contentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
+            if (resultType.startsWith("video/") || resultType == "application/octet-stream") {
+                mediaBytes = connection.inputStream.use { it.readBytes() }
+            } else {
+                val resultBody = connection.inputStream.bufferedReader().use { it.readText() }
+                val resultJson = try { JSONObject(resultBody) } catch (_: Exception) { JSONObject() }
+                val url = resultJson.optString("url").ifBlank { resultJson.optString("result_url") }
+                if (url.isBlank()) throw IllegalStateException("Pollinations не вернул ссылку на MP4.")
+                connection.disconnect()
+                connection = open(url)
+                val downloadStatus = connection.responseCode
+                if (downloadStatus !in 200..299) throw IllegalStateException("Не удалось скачать готовое видео (HTTP $downloadStatus).")
+                mediaBytes = connection.inputStream.use { it.readBytes() }
+            }
+        } else {
             val message = when (status) {
                 401, 403 -> "Ключ API недействителен или не имеет доступа. Проверь ключ Pollinations."
-                402 -> "Недостаточно баланса или модель требует оплату. Проверь тариф и баланс Pollinations."
+                402 -> "Недостаточно баланса или модель требует оплату. Проверь баланс Pollinations."
+                404 -> "Маршрут или выбранная модель видеогенерации не найдены (HTTP 404)."
                 429 -> "Слишком много запросов. Подожди и попробуй снова."
                 in 500..599 -> "Сервис видео временно недоступен (HTTP $status)."
-                404 -> "HTTP 404: маршрут видеогенерации не найден у провайдера. Проверь актуальность выбранной модели и API."
-                else -> "Ошибка видео API HTTP $status. Подробности технического ответа скрыты."
+                else -> "Ошибка видео API HTTP $status."
             }
             throw IllegalStateException(message)
         }
-        val contentType = connection.contentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
-        if (contentType.isNotBlank() && !(contentType.startsWith("video/") || contentType == "application/octet-stream")) {
-            throw IllegalStateException("Вместо видео сервис вернул тип $contentType. Технический ответ скрыт.")
-        }
-        val bytes = connection.inputStream.use { it.readBytes() }
-        if (bytes.size < 1024) throw IllegalStateException("Сервис вернул пустой или слишком маленький видеофайл.")
-        val hasMp4Header = bytes.size >= 8 &&
-            bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() &&
-            bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()
-        if (!hasMp4Header) throw IllegalStateException("Ответ сервиса не похож на MP4-видео. Проверь модель и доступ к видеогенерации.")
-        val folder = File(context.filesDir, "gallery").apply { mkdirs() }
-        val output = File(folder, "velora_video_" + System.currentTimeMillis() + ".mp4")
-        output.outputStream().use { it.write(bytes) }
-        output
     } finally {
         connection.disconnect()
     }
+
+    val bytes = mediaBytes ?: throw IllegalStateException("Сервис не вернул видеоданные.")
+    if (bytes.size < 1024) throw IllegalStateException("Сервис вернул пустой или слишком маленький видеофайл.")
+    val hasMp4Header = bytes.size >= 8 &&
+        bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() &&
+        bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()
+    if (!hasMp4Header) throw IllegalStateException("Ответ сервиса не похож на MP4-видео.")
+    val folder = File(context.filesDir, "gallery").apply { mkdirs() }
+    val output = File(folder, "velora_video_" + System.currentTimeMillis() + ".mp4")
+    output.outputStream().use { it.write(bytes) }
+    output
 }
 
 @Composable
