@@ -71,7 +71,7 @@ internal suspend fun requestLocalStudioImage(
             ?: throw IllegalStateException("Не удалось открыть референс персонажа.")
         val encoded = try {
             val output = java.io.ByteArrayOutputStream()
-            if (!sourceBitmap.compress(Bitmap.CompressFormat.WEBP, 90, output)) {
+            if (!sourceBitmap.compress(Bitmap.CompressFormat.JPEG, 92, output)) {
                 throw IllegalStateException("Не удалось подготовить референс персонажа.")
             }
             Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
@@ -80,7 +80,7 @@ internal suspend fun requestLocalStudioImage(
         }
         request.put("source_image", encoded)
         request.put("source_processing", "img2img")
-        params.put("denoising_strength", 0.42)
+        params.put("denoising_strength", 0.22)
     }
     val requestId: String
     try {
@@ -266,8 +266,12 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                             val generated = mutableListOf<Bitmap>()
                             repeat(imageCount) { index ->
                                 status = "Отправляю фото ${index + 1} из $imageCount в очередь AI Horde…"
-                                val variationPrompt = "$fullPrompt\nВАРИАНТ КАДРА ${index + 1}: сохрани все черты персонажа и требования сцены, измени только естественный ракурс камеры, небольшую вариацию позы и момент съёмки. Не меняй внешность, одежду или место."
-                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted, referenceImage = selectedCharacter?.referenceImagePath?.takeIf { it.isNotBlank() }?.let { File(it).takeIf(File::exists) })
+                                val reference = selectedCharacter?.referenceImagePath?.takeIf { it.isNotBlank() }?.let { File(it).takeIf(File::exists) }
+                                if (selectedCharacter != null && reference == null) {
+                                    throw IllegalStateException("У персонажа нет сохранённого референс-портрета. Сначала создай и сохрани его во вкладке «Персонажи» — без исходного фото сеть не может сохранить её лицо.")
+                                }
+                                val variationPrompt = "$fullPrompt\nВАРИАНТ КАДРА ${index + 1}: сохрани лицо и все черты персонажа по референсному портрету; меняй только ракурс камеры, небольшую вариацию позы и момент съёмки. Не меняй внешность, одежду или место."
+                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted, referenceImage = reference)
                                 val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
                                 if (bitmap != null) generated.add(bitmap)
                                 previews = generated.toList()
