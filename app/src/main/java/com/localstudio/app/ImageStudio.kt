@@ -36,7 +36,7 @@ internal suspend fun requestLocalStudioImage(context: Context, prompt: String, w
         readTimeout = 180000
         requestMethod = "GET"
         instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "LocalStudioAndroid/0.7.3")
+        setRequestProperty("User-Agent", "VeloraAndroid/1.0.0")
         setRequestProperty("Accept", "image/jpeg,image/png,image/webp,image/*;q=0.9,*/*;q=0.1")
     }
     try {
@@ -65,7 +65,7 @@ internal suspend fun requestLocalStudioImage(context: Context, prompt: String, w
             ?: throw IllegalStateException("Ответ сервиса не является корректной картинкой. Попробуй ещё раз позже.")
         try {
             val folder = File(context.filesDir, "gallery").apply { mkdirs() }
-            val output = File(folder, "localstudio_" + System.currentTimeMillis() + ".jpg")
+            val output = File(folder, "velora_" + System.currentTimeMillis() + ".jpg")
             output.outputStream().use { stream ->
                 if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) throw IllegalStateException("Не удалось сохранить файл.")
             }
@@ -212,7 +212,7 @@ private fun SimpleChoice(label: String, selected: String, options: List<String>,
 @Composable
 internal fun LocalStudioGallery(context: Context, files: List<File>, onRefresh: () -> Unit) {
     if (files.isEmpty()) {
-        Text("Галерея пока пуста. Создай первое изображение во вкладке «Студия».")
+        Text("Галерея пока пуста. Создай первое изображение во вкладке «Фотостудия».")
     } else {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             files.forEach { file ->
