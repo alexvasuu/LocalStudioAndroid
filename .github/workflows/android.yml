@@ -4,7 +4,7 @@ on:
     branches: [ "main" ]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,9 +23,12 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
-      - uses: actions/upload-artifact@v4
+      - name: Publish APK as a direct download
+        uses: softprops/action-gh-release@v2
         with:
-          name: LocalStudio-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
+          tag_name: android-latest
+          name: Local Studio — последняя APK
+          body: Автоматическая последняя сборка Local Studio. Скачивайте файл .apk напрямую — архив распаковывать не нужно.
+          files: app/build/outputs/apk/debug/*.apk
+          make_latest: true
+          fail_on_unmatched_files: true
