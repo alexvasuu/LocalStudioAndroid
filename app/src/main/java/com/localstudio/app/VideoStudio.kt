@@ -186,8 +186,8 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                     "x-ai/grok-imagine-video-1.5-lite",
                     "alibaba/wan-2.6",
                     "kwaivgi/kling-v3.0-std"
-                )) { model = it }
-                VideoChoice("Длительность", "$duration секунд", listOf("4 секунд", "5 секунд", "6 секунд", "8 секунд", "10 секунд")) {
+                )) { model = it; duration = if (it == "google/veo-3.1-fast") 4 else 5 }
+                VideoChoice("Длительность", "$duration секунд", if (model == "google/veo-3.1-fast") listOf("4 секунд", "6 секунд", "8 секунд") else listOf("4 секунд", "5 секунд", "6 секунд", "8 секунд", "10 секунд")) {
                     duration = it.substringBefore(" ").toIntOrNull() ?: 5
                 }
                 Button(
