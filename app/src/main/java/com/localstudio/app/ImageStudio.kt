@@ -216,7 +216,9 @@ internal fun LocalStudioGallery(context: Context, files: List<File>, onRefresh: 
     } else {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             files.forEach { file ->
-                val bitmap = remember(file.absolutePath, file.lastModified()) { BitmapFactory.decodeFile(file.absolutePath) }
+                val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath, file.lastModified()) {
+                    value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
+                }
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (file.extension.equals("mp4", ignoreCase = true)) {
