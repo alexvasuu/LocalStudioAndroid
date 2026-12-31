@@ -27,7 +27,7 @@ import java.net.URLEncoder
 
 private suspend fun requestLocalStudioImage(context: Context, prompt: String, width: Int, height: Int): File = withContext(Dispatchers.IO) {
     val encoded = URLEncoder.encode(prompt, "UTF-8")
-    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height&nologo=true&private=true&enhance=true")
+    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height&nologo=true&private=true&enhance=false")
     val connection = (endpoint.openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
         readTimeout = 180000
@@ -70,8 +70,23 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
         "Широкий 16:9" -> 768 to 432
         else -> 576 to 768
     }
-    val person = characters.firstOrNull { it.name == chosen }?.let { "Вымышленный совершеннолетний персонаж, возраст ${it.age}: ${it.look}" } ?: ""
-    val fullPrompt = listOf(prompt.trim(), person, "Стиль: $style", "Освещение: $light", "Профессиональная композиция, детализированное изображение", "Исключить: $negative").filter { it.isNotBlank() }.joinToString(", ")
+    val selectedCharacter = characters.firstOrNull { it.name == chosen }
+    val fullPrompt = buildString {
+        if (selectedCharacter != null) {
+            appendLine("ГЛАВНЫЙ ОБЪЕКТ — СОХРАНИТЬ ИДЕНТИЧНОСТЬ ПЕРСОНАЖА.")
+            appendLine("Изобрази именно этого вымышленного совершеннолетнего персонажа, а не случайную модель.")
+            appendLine("Имя: ${selectedCharacter.name}. Возраст: ${selectedCharacter.age} лет.")
+            appendLine("ТОЧНОЕ ОПИСАНИЕ ВНЕШНОСТИ: ${selectedCharacter.look}.")
+            appendLine("Соблюдай описание буквально. Не меняй черты лица, форму и цвет волос, цвет глаз, телосложение, возраст и отличительные особенности. Не добавляй противоречащие описанию детали.")
+            appendLine("Пользовательское задание задаёт сцену, одежду, позу и окружение. Меняй эти элементы, сохраняя личность персонажа.")
+        }
+        appendLine("СЦЕНА И ДЕЙСТВИЕ:")
+        appendLine(prompt.trim())
+        appendLine("ВИЗУАЛЬНЫЙ СТИЛЬ: $style.")
+        appendLine("ОСВЕЩЕНИЕ: $light.")
+        appendLine("КАЧЕСТВО: детализированное изображение, естественная анатомия, цельная композиция.")
+        if (negative.isNotBlank()) appendLine("ИСКЛЮЧИТЬ: $negative.")
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -89,6 +104,9 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                 SimpleChoice("Кадр", aspect, listOf("Портрет 3:4", "Квадрат 1:1", "Пейзаж 4:3", "Широкий 16:9")) { aspect = it }
                 SimpleChoice("Освещение", light, listOf("Мягкий студийный свет", "Золотой час", "Неоновый свет", "Дневной свет", "Драматичный свет")) { light = it }
                 OutlinedTextField(negative, { negative = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Негативный запрос") })
+                if (selectedCharacter != null) {
+                    Text("Выбран персонаж: ${selectedCharacter.name}. Для максимально точного сходства нужен референс — один текст не гарантирует одинаковую внешность между генерациями.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                }
                 Button(onClick = {
                     running = true
                     status = "Запрос отправлен. Ожидаю изображение…"
@@ -109,6 +127,8 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                     Text(if (running) "Генерирую…" else "Сгенерировать изображение")
                 }
                 if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                Text("ПРОМПТ, КОТОРЫЙ ОТПРАВЛЯЕТСЯ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+                Text(fullPrompt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 preview?.let { Image(it.asImageBitmap(), contentDescription = "Результат генерации", modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)) }
             }
         }
