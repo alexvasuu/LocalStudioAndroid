@@ -204,7 +204,9 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                             if (message.mediaPath.isNotBlank()) {
                                 val file = File(message.mediaPath)
                                 if (file.exists() && message.mediaType == "image") {
-                                    val bitmap = remember(file.absolutePath) { BitmapFactory.decodeFile(file.absolutePath) }
+                                    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, file.absolutePath) {
+                                        value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
+                                    }
                                     bitmap?.let { Image(it.asImageBitmap(), contentDescription = "Фото из переписки", modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp)) }
                                 } else if (file.exists() && message.mediaType == "video") {
                                     AndroidView(factory = { ctx ->
