@@ -247,11 +247,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                         try {
                             val generated = mutableListOf<Bitmap>()
                             repeat(imageCount) { index ->
-                                if (index > 0) {
-                                    status = "Бесплатный сервис ограничивает частоту запросов. Следующее фото через 46 секунд…"
-                                    delay(46000)
-                                }
-                                status = "Генерирую фото ${index + 1} из $imageCount…"
+                                status = "Отправляю фото ${index + 1} из $imageCount в очередь AI Horde…"
                                 val variationPrompt = "$fullPrompt\nВАРИАНТ КАДРА ${index + 1}: сохрани все черты персонажа и требования сцены, измени только естественный ракурс камеры, небольшую вариацию позы и момент съёмки. Не меняй внешность, одежду или место."
                                 val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted)
                                 val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
