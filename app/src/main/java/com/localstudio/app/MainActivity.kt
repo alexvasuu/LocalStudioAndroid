@@ -3,6 +3,7 @@ package com.localstudio.app
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.ComponentActivity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
@@ -72,7 +73,9 @@ class MainActivity : ComponentActivity() {
                         prefs.edit().putString("characters", array.toString()).apply()
                     },
                     loadPrompt = { prefs.getString("last_prompt", "") ?: "" },
-                    savePrompt = { prefs.edit().putString("last_prompt", it).apply() }
+                    savePrompt = { prefs.edit().putString("last_prompt", it).apply() },
+                    loadAdultUserConfirmation = { prefs.getBoolean("adult_user_confirmed_18_plus", false) },
+                    saveAdultUserConfirmation = { confirmed -> prefs.edit().putBoolean("adult_user_confirmed_18_plus", confirmed).apply() }
                 )
             }
         }
@@ -87,8 +90,11 @@ private fun StudioApp(
     loadCharacters: () -> List<Character>,
     saveCharacters: (List<Character>) -> Unit,
     loadPrompt: () -> String,
-    savePrompt: (String) -> Unit
+    savePrompt: (String) -> Unit,
+    loadAdultUserConfirmation: () -> Boolean,
+    saveAdultUserConfirmation: (Boolean) -> Unit
 ) {
+    var adultUserConfirmed by remember { mutableStateOf(loadAdultUserConfirmation()) }
     var tab by remember { mutableIntStateOf(0) }
     var characters by remember { mutableStateOf(loadCharacters()) }
     var showCreate by remember { mutableStateOf(false) }
@@ -132,7 +138,23 @@ private fun StudioApp(
             }
         }
     }
-    if (showCreate) {
+    if (!adultUserConfirmed) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Подтверждение возраста 18+") },
+            text = { Text("Local Studio предназначено для совершеннолетних. Подтверди, что тебе исполнилось 18 лет. Это самостоятельное подтверждение, а не проверка документа или личности. Персонажи для генерации также должны быть вымышленными взрослыми людьми.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    saveAdultUserConfirmation(true)
+                    adultUserConfirmed = true
+                }) { Text("Мне есть 18 лет") }
+            },
+            dismissButton = {
+                TextButton(onClick = { (context as? ComponentActivity)?.finish() }) { Text("Мне нет 18") }
+            }
+        )
+    }
+    if (showCreate && adultUserConfirmed) {
         CreateCharacterDialog(onDismiss = { showCreate = false }, onCreate = { c ->
             characters = characters + c
             saveCharacters(characters)
@@ -140,7 +162,7 @@ private fun StudioApp(
             tab = 1
         })
     }
-    editingCharacter?.let { current ->
+    editingCharacter?.takeIf { adultUserConfirmed }?.let { current ->
         CreateCharacterDialog(initial = current, onDismiss = { editingCharacter = null }, onCreate = { updated ->
             characters = characters.map { if (it === current || it == current) updated else it }
             saveCharacters(characters)
