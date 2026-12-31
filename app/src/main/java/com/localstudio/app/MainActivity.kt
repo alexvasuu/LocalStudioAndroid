@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
@@ -120,7 +121,10 @@ private fun StudioApp(
             Spacer(Modifier.height(14.dp))
             when (tab) {
                 0 -> CompanionChatScreen(context, characters, onGenerated = { gallery = localStudioGallery(context) })
-                1 -> CharactersScreen(characters, onCreate = { showCreate = true }, onEdit = { editingCharacter = it })
+                1 -> CharactersScreen(characters, onCreate = { showCreate = true }, onEdit = { editingCharacter = it }, onDelete = { target ->
+                    characters = characters.filterNot { it == target }
+                    saveCharacters(characters)
+                })
                 2 -> LocalStudioGallery(context, gallery, onRefresh = { gallery = localStudioGallery(context) })
                 3 -> VideoStudioScreen(context, loadPrompt(), onGenerated = { gallery = localStudioGallery(context) })
                 else -> SettingsScreen()
@@ -224,7 +228,8 @@ private fun StatCard(title: String, value: String, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun CharactersScreen(characters: List<Character>, onCreate: () -> Unit, onEdit: (Character) -> Unit) {
+private fun CharactersScreen(characters: List<Character>, onCreate: () -> Unit, onEdit: (Character) -> Unit, onDelete: (Character) -> Unit) {
+    var deleteTarget by remember { mutableStateOf<Character?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Button(onClick = onCreate, modifier = Modifier.fillMaxWidth()) { Text("＋  Новый персонаж") }
         if (characters.isEmpty()) EmptyState("Пока здесь пусто", "Создай первого персонажа — он сохранится на этом телефоне.")
@@ -241,11 +246,29 @@ private fun CharactersScreen(characters: List<Character>, onCreate: () -> Unit, 
                             Text(c.age + " лет • " + c.look, color = Muted, style = MaterialTheme.typography.bodySmall)
                         }
                         Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { onEdit(c) }) { Text("Изменить") }
+                        Column(horizontalAlignment = Alignment.End) {
+                            TextButton(onClick = { onEdit(c) }) { Text("Изменить") }
+                            TextButton(onClick = { deleteTarget = c }, colors = ButtonDefaults.textButtonColors(contentColor = Pink)) {
+                                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Удалить")
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Удалить персонажа?") },
+            text = { Text("«${target.name}» будет удалён из списка. Уже сохранённые фотографии и переписка не удаляются.") },
+            confirmButton = {
+                TextButton(onClick = { onDelete(target); deleteTarget = null }, colors = ButtonDefaults.textButtonColors(contentColor = Pink)) { Text("Удалить") }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } }
+        )
     }
 }
 
