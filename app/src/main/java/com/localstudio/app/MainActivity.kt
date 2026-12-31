@@ -119,7 +119,7 @@ private fun StudioApp(
                     Icon(Icons.Default.CameraAlt, null, tint = Pink, modifier = Modifier.size(24.dp))
                 }
                 Column {
-                    Text("LOCAL STUDIO", color = Accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Black)
+                    Text("VELORA", color = Accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Black)
                     Text("CREATE • STYLE • SAVE", color = Muted, style = MaterialTheme.typography.labelSmall)
                 }
             }
@@ -308,7 +308,7 @@ private fun SettingsScreen() {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(18.dp)) {
                 Text("Версия", fontWeight = FontWeight.Bold)
-                Text("Local Studio 0.7.3 • Android 8.0+", color = Muted)
+                Text("Velora 0.7.3 • Android 8.0+", color = Muted)
             }
         }
     }
