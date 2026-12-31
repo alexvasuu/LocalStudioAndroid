@@ -167,7 +167,7 @@ private fun StudioScreen(onCreate: () -> Unit, characterCount: Int, initialPromp
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatCard("Персонажи", characterCount.toString(), Modifier.weight(1f))
-            StatCard("Версия", "0.2.0", Modifier.weight(1f))
+            StatCard("Версия", "0.4.0", Modifier.weight(1f))
         }
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(14.dp)) {
@@ -240,13 +240,13 @@ private fun SettingsScreen() {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(18.dp)) {
                 Text("Хранение данных", fontWeight = FontWeight.Bold)
-                Text("Профили персонажей и черновик промпта сохраняются локально на устройстве. Сервер и аккаунт не требуются.", color = Muted)
+                Text("Профили персонажей и галерея хранятся на устройстве. Для генерации изображений нужен интернет: текст запроса отправляется внешнему сервису.", color = Muted)
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(18.dp)) {
                 Text("Версия", fontWeight = FontWeight.Bold)
-                Text("Local Studio 0.2.0 • Android 8.0+", color = Muted)
+                Text("Local Studio 0.4.0 • Android 8.0+", color = Muted)
             }
         }
     }
