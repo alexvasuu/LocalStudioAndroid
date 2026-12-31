@@ -3,7 +3,6 @@ package com.localstudio.app
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.activity.ComponentActivity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
@@ -143,7 +142,7 @@ private fun StudioApp(
         AlertDialog(
             onDismissRequest = {},
             title = { Text("Подтверждение возраста 18+") },
-            text = { Text("Local Studio предназначено для совершеннолетних. Подтверди, что тебе исполнилось 18 лет. Это самостоятельное подтверждение, а не проверка документа или личности. Персонажи для генерации также должны быть вымышленными взрослыми людьми.") },
+            text = { Text("Velora предназначено для совершеннолетних. Подтверди, что тебе исполнилось 18 лет. Это самостоятельное подтверждение, а не проверка документа или личности. Персонажи для генерации также должны быть вымышленными взрослыми людьми.") },
             confirmButton = {
                 TextButton(onClick = {
                     saveAdultUserConfirmation(true)
