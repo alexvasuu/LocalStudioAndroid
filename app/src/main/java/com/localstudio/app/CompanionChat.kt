@@ -203,7 +203,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
             )
             Text(
                 if (apiKey.startsWith("sk_")) "Ключ введён и действует только до закрытия приложения."
-                else "Ключ нужен для ИИ-чата. Он не сохраняется. Получить его можно на enter.pollinations.ai.",
+                else "Ключ нужен для ИИ-чата. Он не сохраняется, но запросы могут расходовать баланс Pollinations. Проверь лимит ключа перед использованием.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.secondary
             )
