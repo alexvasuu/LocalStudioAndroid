@@ -379,7 +379,7 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
                         Column(Modifier.padding(10.dp)) {
                             Text("Быстрый просмотр пропорций", color = Pink, fontWeight = FontWeight.Bold)
-                            BodyPreview(skin, shoulders, traps, deltoids, chest, back, biceps, triceps, forearms, abs, obliques, waist, glutes, thighs, quadriceps, hamstrings, calves)
+                            BodyPreview(skin, chestSize, waist, hips, glutes, thighs, belly)
                             Text("Нажми «Проверить персонажа», чтобы открыть отдельный экран проверки перед сохранением.", color = Muted, style = MaterialTheme.typography.bodySmall)
                         }
                     }
