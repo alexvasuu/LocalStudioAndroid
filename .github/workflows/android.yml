@@ -27,8 +27,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: Local Studio — последняя APK
-          body: Автоматическая последняя сборка Local Studio. Скачивайте файл .apk напрямую — архив распаковывать не нужно.
+          name: Velora — последняя APK
+          body: Автоматическая последняя сборка Velora. Скачивайте файл .apk напрямую — архив распаковывать не нужно.
           files: app/build/outputs/apk/debug/*.apk
           make_latest: true
           fail_on_unmatched_files: true
