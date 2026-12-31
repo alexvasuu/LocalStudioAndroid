@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -24,10 +25,11 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import kotlin.random.Random
 
-internal suspend fun requestLocalStudioImage(context: Context, prompt: String, width: Int, height: Int): File = withContext(Dispatchers.IO) {
+internal suspend fun requestLocalStudioImage(context: Context, prompt: String, width: Int, height: Int, seed: Long = System.currentTimeMillis()): File = withContext(Dispatchers.IO) {
     val encoded = URLEncoder.encode(prompt, "UTF-8")
-    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height&nologo=true&private=true&enhance=false")
+    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height&seed=$seed&nologo=true&private=true&enhance=false")
     val connection = (endpoint.openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
         readTimeout = 180000
@@ -71,7 +73,8 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
     var negative by remember { mutableStateOf("размыто, низкое качество, лишние пальцы, деформированные руки, водяные знаки") }
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
-    var preview by remember { mutableStateOf<Bitmap?>(null) }
+    var previews by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
+    var imageCount by remember { mutableIntStateOf(4) }
     var showPromptDetails by remember { mutableStateOf(false) }
     val size = when (aspect) {
         "Квадрат 1:1" -> 768 to 768
@@ -86,14 +89,16 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
             appendLine("Изобрази именно этого вымышленного совершеннолетнего персонажа, а не случайную модель.")
             appendLine("Имя: ${selectedCharacter.name}. Возраст: ${selectedCharacter.age} лет.")
             appendLine("ВНЕШНОСТЬ ПЕРСОНАЖА (СОБЛЮДАТЬ): ${selectedCharacter.look}.")
-            appendLine("Соблюдай описание буквально. Не меняй черты лица, форму и цвет волос, цвет глаз, телосложение, возраст и отличительные особенности. Не добавляй противоречащие описанию детали.")
+            appendLine("ЖЁСТКАЯ ФИКСАЦИЯ ВНЕШНОСТИ: цвет волос, причёска, цвет глаз, черты лица, возраст и телосложение должны совпадать с анкетой. Не интерпретируй значения свободно и не заменяй их похожими.")
+            appendLine("Если в анкете указаны чёрные волосы — волосы должны быть чёрными, не коричневыми и не светлыми. Размер груди, объём живота, талии, таза, ягодиц и бёдер соблюдай по значениям анкеты.")
+            appendLine("Не добавляй никаких неуказанных фантазийных элементов: кошачьи/животные уши, хвост, рога, крылья, маску, украшения, татуировки, дополнительные конечности или необычные части тела. У персонажа обычные человеческие уши, если иное явно не указано.")
             appendLine("СОХРАНИ ВНЕШНОСТЬ И ПРОПОРЦИИ. Пользовательское описание ниже задаёт конкретную сцену, действие, одежду, позу, место и окружение. Изобрази именно указанное место и действие, не подменяй их случайной сценой.")
         }
         appendLine("СЦЕНА И ДЕЙСТВИЕ — ЭТО ГЛАВНОЕ ТРЕБОВАНИЕ ПОЛЬЗОВАТЕЛЯ:")
         appendLine(prompt.trim())
         appendLine("ВИЗУАЛЬНЫЙ СТИЛЬ: $style.")
         appendLine("ОСВЕЩЕНИЕ: $light.")
-        appendLine("КАЧЕСТВО: реалистичная фотография, естественная анатомия, правдоподобное помещение и предметы, единая композиция. Персонаж выглядит взрослым.")
+        appendLine("КАЧЕСТВО: реалистичная фотография, естественная анатомия, правдоподобное помещение и предметы, единая композиция. Персонаж выглядит взрослым. При конфликте художественного стиля с анкетой приоритет всегда у анкеты.")
         appendLine("ОБЯЗАТЕЛЬНО ИСКЛЮЧИТЬ: ребёнок, подросток, детские черты лица, несовершеннолетний, случайная смена персонажа, несоответствие заданному месту и действию.")
         if (negative.isNotBlank()) appendLine("ДОПОЛНИТЕЛЬНО ИСКЛЮЧИТЬ: $negative.")
     }
@@ -112,6 +117,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                 OutlinedTextField(prompt, { prompt = it; onSavePrompt(it) }, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Описание изображения") }, placeholder = { Text("Взрослый вымышленный персонаж, одежда, поза, фон…") })
                 SimpleChoice("Стиль", style, listOf("Фотореализм", "Кинематографичный", "3D-рендер", "Иллюстрация", "Аниме")) { style = it }
                 SimpleChoice("Кадр", aspect, listOf("Портрет 3:4", "Квадрат 1:1", "Пейзаж 4:3", "Широкий 16:9")) { aspect = it }
+                SimpleChoice("Количество разных вариантов", "$imageCount фото", listOf("1 фото", "2 фото", "3 фото", "4 фото")) { imageCount = it.substringBefore(" ").toIntOrNull() ?: 4 }
                 SimpleChoice("Освещение", light, listOf("Мягкий студийный свет", "Золотой час", "Неоновый свет", "Дневной свет", "Драматичный свет")) { light = it }
                 OutlinedTextField(negative, { negative = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Негативный запрос") })
                 if (selectedCharacter != null) {
@@ -119,15 +125,24 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                 }
                 Button(onClick = {
                     running = true
-                    status = "Запрос отправлен. Ожидаю изображение…"
+                    previews = emptyList()
+                    status = "Готовлю $imageCount независимых вариантов…"
                     scope.launch {
                         try {
-                            val file = requestLocalStudioImage(context, fullPrompt, size.first, size.second)
-                            preview = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
-                            status = "Готово! Сохранено в галерее."
+                            val generated = mutableListOf<Bitmap>()
+                            repeat(imageCount) { index ->
+                                status = "Генерирую фото ${index + 1} из $imageCount…"
+                                val variationPrompt = "$fullPrompt\nВАРИАНТ КАДРА ${index + 1}: сохрани все черты персонажа и требования сцены, измени только естественный ракурс камеры, небольшую вариацию позы и момент съёмки. Не меняй внешность, одежду или место."
+                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000))
+                                val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
+                                if (bitmap != null) generated.add(bitmap)
+                                previews = generated.toList()
+                            }
+                            status = "Готово: ${generated.size} фото сохранено в галерее."
                             onGenerated()
                         } catch (error: Exception) {
-                            status = "Ошибка: ${error.message ?: "нет соединения"}"
+                            status = "Остановлено после ${previews.size} фото: ${error.message ?: "нет соединения"}"
+                            onGenerated()
                         } finally { running = false }
                     }
                 }, modifier = Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && !running) {
@@ -139,7 +154,10 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                 if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { showPromptDetails = !showPromptDetails }) { Text(if (showPromptDetails) "Скрыть технический промпт" else "Показать технический промпт") }
                 if (showPromptDetails) Text(fullPrompt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                preview?.let { Image(it.asImageBitmap(), contentDescription = "Результат генерации", modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)) }
+                previews.forEachIndexed { index, bitmap ->
+                    Text("Вариант ${index + 1}", fontWeight = FontWeight.SemiBold)
+                    Image(bitmap.asImageBitmap(), contentDescription = "Результат генерации ${index + 1}", modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp))
+                }
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
