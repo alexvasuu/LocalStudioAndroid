@@ -1,6 +1,7 @@
 package com.localstudio.app
 
 import android.content.Context
+import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -29,7 +30,7 @@ import java.net.URLEncoder
 import kotlin.random.Random
 
 internal suspend fun requestLocalStudioImage(context: Context, prompt: String, width: Int, height: Int, seed: Long = System.currentTimeMillis()): File = withContext(Dispatchers.IO) {
-    val encoded = URLEncoder.encode(prompt, "UTF-8")
+    val encoded = Uri.encode(prompt)
     val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height&seed=$seed&nologo=true&private=true&enhance=false")
     val connection = (endpoint.openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
@@ -50,6 +51,7 @@ internal suspend fun requestLocalStudioImage(context: Context, prompt: String, w
                 401, 403 -> "HTTP $status: сервис отклонил запрос. Проверь доступ к генерации."
                 429 -> "HTTP 429: достигнут лимит запросов. Подожди около 45 секунд и попробуй снова."
                 in 500..599 -> "Сервис изображений временно неисправен (HTTP $status). Попробуй позже."
+                404 -> "HTTP 404: старый маршрут Pollinations не найден. Проверь адрес сервиса или попробуй позже."
                 else -> "Сервис изображений вернул HTTP " + status + (detail?.let { ": " + it } ?: ".")
             }
             throw IllegalStateException(message)
