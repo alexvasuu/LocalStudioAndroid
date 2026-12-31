@@ -60,14 +60,15 @@ class MainActivity : ComponentActivity() {
                     context = this,
                     loadCharacters = {
                         val array = JSONArray(prefs.getString("characters", "[]"))
-                        List(array.length()) { i ->
+                        (0 until array.length()).mapNotNull { i ->
                             val item = array.getJSONObject(i)
-                            Character(item.optString("name"), item.optString("age"), item.optString("look"), item.optBoolean("adultConfirmed", false))
+                            val age = item.optString("age").toIntOrNull() ?: 0
+                            if (age < 18) null else Character(item.optString("name"), age.toString(), item.optString("look"), item.optBoolean("adultConfirmed", false))
                         }
                     },
                     saveCharacters = { list ->
                         val array = JSONArray()
-                        list.forEach { c -> array.put(JSONObject().put("name", c.name).put("age", c.age).put("look", c.look).put("adultConfirmed", c.adultConfirmed)) }
+                        list.filter { (it.age.toIntOrNull() ?: 0) >= 18 }.forEach { c -> array.put(JSONObject().put("name", c.name).put("age", c.age).put("look", c.look).put("adultConfirmed", c.adultConfirmed)) }
                         prefs.edit().putString("characters", array.toString()).apply()
                     },
                     loadPrompt = { prefs.getString("last_prompt", "") ?: "" },
@@ -383,7 +384,7 @@ private fun CreateCharacterDialog(initial: Character? = null, onDismiss: () -> U
                             } catch (e: Exception) { sampleMessage = "Не удалось создать пробный образ: ${e.message ?: "ошибка сервиса"}" }
                             finally { sampleLoading = false }
                         }
-                    }, modifier = Modifier.fillMaxWidth(), enabled = !sampleLoading) {
+                    }, modifier = Modifier.fillMaxWidth(), enabled = !sampleLoading && (age.toIntOrNull() ?: 0) >= 18 && adultConfirmed) {
                         if (sampleLoading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Default.AutoAwesome, null)
                         Spacer(Modifier.width(8.dp))
                         Text(if (sampleLoading) "Генерирую…" else "Сгенерировать пробный образ")
