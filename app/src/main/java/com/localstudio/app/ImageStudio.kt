@@ -35,29 +35,47 @@ internal suspend fun requestLocalStudioImage(context: Context, prompt: String, w
         connectTimeout = 30000
         readTimeout = 180000
         requestMethod = "GET"
-        setRequestProperty("User-Agent", "LocalStudioAndroid/0.4")
+        instanceFollowRedirects = true
+        setRequestProperty("User-Agent", "LocalStudioAndroid/0.7.3")
+        setRequestProperty("Accept", "image/jpeg,image/png,image/webp,image/*;q=0.9,*/*;q=0.1")
     }
     try {
         val status = connection.responseCode
         if (status !in 200..299) {
+            val detail = try {
+                connection.errorStream?.bufferedReader()?.use { it.readText().take(500) }
+            } catch (_: Exception) { null }
             val message = when (status) {
-                402 -> "HTTP 402: бесплатный доступ сейчас недоступен или сервис требует оплату. Это ограничение внешнего сервиса — повторные запросы его не снимут. Попробуй позже."
-                429 -> "HTTP 429: слишком много запросов. Подожди около минуты и попробуй снова."
-                in 500..599 -> "Сервис временно неисправен (HTTP $status). Попробуй позже."
-                else -> "Сервис вернул ошибку HTTP $status."
+                402 -> "HTTP 402: бесплатный доступ сейчас недоступен или сервис требует оплату. Повторные запросы это ограничение не снимут."
+                401, 403 -> "HTTP $status: сервис отклонил запрос. Проверь доступ к генерации."
+                429 -> "HTTP 429: достигнут лимит запросов. Подожди около 45 секунд и попробуй снова."
+                in 500..599 -> "Сервис изображений временно неисправен (HTTP $status). Попробуй позже."
+                else -> "Сервис изображений вернул HTTP " + status + (detail?.let { ": " + it } ?: ".")
             }
             throw IllegalStateException(message)
         }
-        val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
-            ?: throw IllegalStateException("Сервис не вернул корректное изображение.")
-        val folder = File(context.filesDir, "gallery").apply { mkdirs() }
-        val output = File(folder, "localstudio_${System.currentTimeMillis()}.jpg")
-        output.outputStream().use { stream ->
-            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) throw IllegalStateException("Не удалось сохранить файл.")
+        val contentType = connection.contentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
+        if (contentType.isNotBlank() && !(contentType.startsWith("image/") || contentType == "application/octet-stream")) {
+            val detail = connection.inputStream.bufferedReader().use { it.readText().take(300) }
+            throw IllegalStateException("Вместо фотографии сервис вернул " + contentType + if (detail.isNotBlank()) ": $detail" else ".")
         }
-        bitmap.recycle()
-        output
-    } finally { connection.disconnect() }
+        val bytes = connection.inputStream.use { it.readBytes() }
+        if (bytes.isEmpty()) throw IllegalStateException("Сервис вернул пустой ответ.")
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: throw IllegalStateException("Ответ сервиса не является корректной картинкой. Попробуй ещё раз позже.")
+        try {
+            val folder = File(context.filesDir, "gallery").apply { mkdirs() }
+            val output = File(folder, "localstudio_" + System.currentTimeMillis() + ".jpg")
+            output.outputStream().use { stream ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) throw IllegalStateException("Не удалось сохранить файл.")
+            }
+            output
+        } finally {
+            bitmap.recycle()
+        }
+    } finally {
+        connection.disconnect()
+    }
 }
 
 internal fun localStudioGallery(context: Context): List<File> =
