@@ -40,7 +40,7 @@ internal suspend fun generateLocalStudioVideo(
         instanceFollowRedirects = true
         setRequestProperty("Authorization", "Bearer $apiKey")
         setRequestProperty("Accept", "video/mp4,video/*;q=0.9,application/octet-stream;q=0.8")
-        setRequestProperty("User-Agent", "VeloraAndroid/1.0.0")
+        setRequestProperty("User-Agent", "VeloraAndroid/1.0.1")
     }
     try {
         val status = connection.responseCode
@@ -53,7 +53,8 @@ internal suspend fun generateLocalStudioVideo(
                 402 -> "Недостаточно баланса или модель требует оплату. Проверь тариф и баланс Pollinations."
                 429 -> "Слишком много запросов. Подожди и попробуй снова."
                 in 500..599 -> "Сервис видео временно недоступен (HTTP $status)."
-                404 -> "HTTP 404: маршрут видеогенерации не найден у провайдера. Проверь актуальность выбранной модели и API."\n                else -> "Ошибка видео API HTTP " + status + (detail?.let { ": " + it } ?: ".")
+                404 -> "HTTP 404: маршрут видеогенерации не найден у провайдера. Проверь актуальность выбранной модели и API."
+                else -> "Ошибка видео API HTTP " + status + (detail?.let { ": " + it } ?: ".")
             }
             throw IllegalStateException(message)
         }
