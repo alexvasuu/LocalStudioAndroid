@@ -39,7 +39,7 @@ internal suspend fun requestLocalStudioImage(
     seed: Long = System.currentTimeMillis(),
     allowCommunitySharing: Boolean = false,
     referenceImage: File? = null,
-    apiKey: String
+    apiKey: String = context.getSharedPreferences("local_studio", Context.MODE_PRIVATE).getString("aihorde_api_key", "").orEmpty()
 ): File = withContext(Dispatchers.IO) {
     require(allowCommunitySharing) {
         "Сначала разреши отправку запроса в общедоступную сеть AI Horde. Там работают компьютеры добровольцев; анонимные запросы могут быть общедоступны."
@@ -50,7 +50,7 @@ internal suspend fun requestLocalStudioImage(
         requestMethod = "POST"
         doOutput = true
         setRequestProperty("apikey", apiKey.trim())
-        setRequestProperty("Client-Agent", "Velora:1.0.2:https://github.com/alexvasuu/LocalStudioAndroid")
+        setRequestProperty("Client-Agent", "Velora:1.0.5:https://github.com/alexvasuu/LocalStudioAndroid")
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
         setRequestProperty("Accept", "application/json")
     }
