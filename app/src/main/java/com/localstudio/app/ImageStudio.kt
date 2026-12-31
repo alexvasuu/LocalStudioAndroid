@@ -93,7 +93,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var previews by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
-    var imageCount by remember { mutableIntStateOf(4) }
+    var imageCount by remember { mutableIntStateOf(1) }
     var showPromptDetails by remember { mutableStateOf(false) }
     val size = when (aspect) {
         "Квадрат 1:1" -> 768 to 768
