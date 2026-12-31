@@ -230,7 +230,7 @@ private fun SettingsScreen() {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(18.dp)) {
                 Text("Версия", fontWeight = FontWeight.Bold)
-                Text("Velora 1.0.0 • Android 8.0+", color = Muted)
+                Text("Velora 1.0.1 • Android 8.0+", color = Muted)
             }
         }
     }
