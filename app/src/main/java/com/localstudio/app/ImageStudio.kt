@@ -25,7 +25,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-private suspend fun requestLocalStudioImage(context: Context, prompt: String, width: Int, height: Int): File = withContext(Dispatchers.IO) {
+internal suspend fun requestLocalStudioImage(context: Context, prompt: String, width: Int, height: Int): File = withContext(Dispatchers.IO) {
     val encoded = URLEncoder.encode(prompt, "UTF-8")
     val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height&nologo=true&private=true&enhance=false")
     val connection = (endpoint.openConnection() as HttpURLConnection).apply {
