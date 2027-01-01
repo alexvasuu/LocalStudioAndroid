@@ -85,7 +85,7 @@ internal suspend fun requestAiHordeImage(
         .put("r2", true)
         .put("shared", true)
     referenceImage?.takeIf { it.exists() && it.length() > 0 }?.let { reference ->
-        // Decode a bounded-size copy and send widely supported JPEG base64 for img2img.
+        // Decode a bounded-size copy and send AI Horde-compatible WebP base64 for img2img.
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(reference.absolutePath, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
@@ -99,8 +99,8 @@ internal suspend fun requestAiHordeImage(
         ) ?: throw IllegalStateException("Не удалось открыть референс персонажа.")
         val encoded = try {
             val output = java.io.ByteArrayOutputStream()
-            if (!sourceBitmap.compress(Bitmap.CompressFormat.JPEG, 88, output)) {
-                throw IllegalStateException("Не удалось подготовить JPEG-референс персонажа.")
+            if (!sourceBitmap.compress(Bitmap.CompressFormat.WEBP, 88, output)) {
+                throw IllegalStateException("Не удалось подготовить WebP-референс персонажа.")
             }
             Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
         } finally {
