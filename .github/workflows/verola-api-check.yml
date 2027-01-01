@@ -1,0 +1,33 @@
+name: Verola API check
+on:
+  push:
+    branches: ["telegram-private-bot"]
+    paths:
+      - "telegram-bot/server.js"
+      - "telegram-bot/package.json"
+      - "webapp/index.html"
+      - "render.yaml"
+      - ".github/workflows/verola-api-check.yml"
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check server syntax
+        run: node --check telegram-bot/server.js
+      - name: Check package JSON
+        run: node -e "JSON.parse(require('fs').readFileSync('telegram-bot/package.json','utf8'))"
+      - name: Start API and check health endpoint
+        run: |
+          PORT=3030 TELEGRAM_BOT_TOKEN=test OWNER_TELEGRAM_ID=123 AGNES_API_KEY=test node telegram-bot/server.js &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID' EXIT
+          for i in {1..20}; do
+            if curl --fail --silent http://127.0.0.1:3030/health; then exit 0; fi
+            sleep 1
+          done
+          exit 1
