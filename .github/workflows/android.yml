@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [ "main", "feature/character-management", "release/1.1.0-global-update" ]
+    branches: [ "main", "feature/character-management", "release/1.1.0-global-update", "telegram-private-bot" ]
   workflow_dispatch:
 permissions:
   contents: write
@@ -26,12 +26,22 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
-      - name: Publish APK as a direct download
+      - name: Publish Verola test APK
+        if: github.ref == 'refs/heads/telegram-private-bot'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: verola-test-latest
+          name: Velora + Verola — тестовая APK
+          body: Тестовая сборка с локальным Telegram-ботом Verola.
+          files: app/build/outputs/apk/debug/*.apk
+          fail_on_unmatched_files: true
+      - name: Publish stable APK
+        if: github.ref != 'refs/heads/telegram-private-bot'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
           name: Velora — последняя APK
-          body: Автоматическая последняя сборка Velora. Скачивайте файл .apk напрямую — архив распаковывать не нужно.
+          body: Автоматическая последняя сборка Velora.
           files: app/build/outputs/apk/debug/*.apk
           make_latest: true
           fail_on_unmatched_files: true
