@@ -95,6 +95,7 @@ private fun StudioApp(
 ) {
     var adultUserConfirmed by remember { mutableStateOf(loadAdultUserConfirmation()) }
     var tab by remember { mutableIntStateOf(0) }
+    var activeCharacterName by remember { mutableStateOf("") }
     var characters by remember { mutableStateOf(loadCharacters()) }
     var showCreate by remember { mutableStateOf(false) }
     var editingCharacter by remember { mutableStateOf<Character?>(null) }
@@ -158,9 +159,10 @@ private fun StudioApp(
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
-                    0 -> CompanionChatScreen(context, characters, onGenerated = { gallery = localStudioGallery(context) })
+                    0 -> CompanionChatScreen(context, characters, onGenerated = { gallery = localStudioGallery(context) }, initialCharacterName = activeCharacterName)
                     1 -> ImageStudioScreen(context, characters, loadPrompt(), savePrompt, onGenerated = { gallery = localStudioGallery(context) })
                     2 -> CharactersScreen(characters, onCreate = { showCreate = true }, onEdit = { editingCharacter = it },
+                        onChat = { target -> activeCharacterName = target.name; tab = 0 },
                         onDelete = { target -> characters = characters.filterNot { it == target }; saveCharacters(characters) })
                     3 -> LocalStudioGallery(context, gallery, onRefresh = { gallery = localStudioGallery(context) })
                     4 -> VideoStudioScreen(context, loadPrompt(), onGenerated = { gallery = localStudioGallery(context) })
@@ -189,7 +191,7 @@ private fun StudioApp(
 }
 
 @Composable
-private fun CharactersScreen(characters: List<Character>, onCreate: () -> Unit, onEdit: (Character) -> Unit, onDelete: (Character) -> Unit) {
+private fun CharactersScreen(characters: List<Character>, onCreate: () -> Unit, onEdit: (Character) -> Unit, onChat: (Character) -> Unit, onDelete: (Character) -> Unit) {
     var query by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<Character?>(null) }
     var profile by remember { mutableStateOf<Character?>(null) }
@@ -237,7 +239,7 @@ private fun CharactersScreen(characters: List<Character>, onCreate: () -> Unit, 
                 Text(c.age + " лет · совершеннолетний вымышленный персонаж", color = Accent, style = MaterialTheme.typography.labelMedium)
                 Text(c.look, color = Muted, style = MaterialTheme.typography.bodySmall)
             } },
-            confirmButton = { TextButton(onClick = { profile = null }) { Text("Готово") } },
+            confirmButton = { TextButton(onClick = { profile = null; onChat(c) }) { Text("Открыть чат") } },
             dismissButton = { Row {
                 TextButton(onClick = { profile = null; onEdit(c) }) { Text("Изменить") }
                 TextButton(onClick = { profile = null; deleteTarget = c }) { Text("Удалить", color = Pink) }
