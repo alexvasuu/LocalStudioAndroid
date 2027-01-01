@@ -46,12 +46,14 @@ internal suspend fun requestAiHordeImage(
     require(allowCommunitySharing) {
         "Сначала разреши отправку запроса в общедоступную сеть AI Horde. Там работают компьютеры добровольцев; анонимные запросы могут быть общедоступны."
     }
+    // AI Horde documents 0000000000 as its anonymous key; a personal key is optional.
+    val effectiveApiKey = apiKey.trim().ifBlank { "0000000000" }
     val submit = (URL("https://aihorde.net/api/v2/generate/async").openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
         readTimeout = 60000
         requestMethod = "POST"
         doOutput = true
-        setRequestProperty("apikey", apiKey.trim())
+        setRequestProperty("apikey", effectiveApiKey)
         setRequestProperty("Client-Agent", "Velora:1.1.0:https://github.com/alexvasuu/LocalStudioAndroid")
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
         setRequestProperty("Accept", "application/json")
@@ -83,8 +85,7 @@ internal suspend fun requestAiHordeImage(
         .put("r2", true)
         .put("shared", true)
     referenceImage?.takeIf { it.exists() && it.length() > 0 }?.let { reference ->
-        // Decode a bounded-size copy and send WebP: AI Horde's source_image
-        // transport accepts a URL or base64-encoded WebP for img2img.
+        // Decode a bounded-size copy and send widely supported JPEG base64 for img2img.
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(reference.absolutePath, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
@@ -98,8 +99,8 @@ internal suspend fun requestAiHordeImage(
         ) ?: throw IllegalStateException("Не удалось открыть референс персонажа.")
         val encoded = try {
             val output = java.io.ByteArrayOutputStream()
-            if (!sourceBitmap.compress(Bitmap.CompressFormat.WEBP, 88, output)) {
-                throw IllegalStateException("Не удалось подготовить WebP-референс персонажа.")
+            if (!sourceBitmap.compress(Bitmap.CompressFormat.JPEG, 88, output)) {
+                throw IllegalStateException("Не удалось подготовить JPEG-референс персонажа.")
             }
             Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
         } finally {
@@ -341,8 +342,8 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                 if (characters.isNotEmpty()) {
                     SimpleChoice("Персонаж", chosen, listOf("Без персонажа") + characters.map { it.name }) { chosen = it }
                 }
-                OutlinedTextField(hordeApiKey, { hordeApiKey = it; prefs.edit().putString("aihorde_api_key", it.trim()).apply() }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Личный API-ключ AI Horde") }, placeholder = { Text("Вставь ключ с aihorde.net") }, visualTransformation = PasswordVisualTransformation())
-                Text("Ключ хранится только в данных приложения на этом телефоне. Ключ Agnes AI сюда не подходит. Получить бесплатный ключ: https://stablehorde.net/register", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(hordeApiKey, { hordeApiKey = it; prefs.edit().putString("aihorde_api_key", it.trim()).apply() }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Личный API-ключ AI Horde (необязательно)") }, placeholder = { Text("Вставь ключ с aihorde.net") }, visualTransformation = PasswordVisualTransformation())
+                Text("Можно генерировать без регистрации через анонимный ключ AI Horde (очередь может быть медленнее). Личный бесплатный ключ повышает приоритет. Ключ Agnes AI сюда не подходит.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -427,7 +428,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                             onGenerated()
                         } finally { running = false }
                     }
-                }, modifier = Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && !running && communitySharingAccepted && hordeApiKey.isNotBlank() && (selectedCharacter == null || (selectedCharacter.age.toIntOrNull() ?: 0) >= 18)) {
+                }, modifier = Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && !running && communitySharingAccepted && (selectedCharacter == null || (selectedCharacter.age.toIntOrNull() ?: 0) >= 18)) {
                     if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Default.AutoAwesome, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
