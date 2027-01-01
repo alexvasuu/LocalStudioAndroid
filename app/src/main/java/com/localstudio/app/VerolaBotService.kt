@@ -139,9 +139,10 @@ class VerolaBotService : Service() {
 
     private fun sendWithWebApp(token: String, chatId: Long, text: String, url: String) {
         telegram(token, "POST", "sendMessage", JSONObject().put("chat_id", chatId).put("text", text)
-            .put("reply_markup", JSONObject().put("inline_keyboard", JSONArray().put(
+            .put("reply_markup", JSONObject().put("keyboard", JSONArray().put(
                 JSONArray().put(JSONObject().put("text", "Открыть приложение Verola")
-                    .put("web_app", JSONObject().put("url", url)))))))
+                    .put("web_app", JSONObject().put("url", url)))))
+                .put("resize_keyboard", true).put("is_persistent", true)))
     }
     private fun send(token: String, chatId: Long, text: String) {
         telegram(token, "POST", "sendMessage", JSONObject().put("chat_id", chatId)
