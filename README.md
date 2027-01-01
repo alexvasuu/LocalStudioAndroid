@@ -30,3 +30,10 @@ GitHub Actions собирает debug APK версии 1.0.2. Приложени
 ## Безопасность персонажей
 
 В сохранённые профили допускаются только персонажи с возрастом 18 лет и старше. Персонажи должны быть вымышленными взрослыми людьми; приложение не предназначено для интимных изображений реальных людей без их согласия или несовершеннолетних.
+
+
+## Verola Telegram bot (Android)
+
+The `telegram-private-bot` branch adds a phone-hosted Telegram long-polling service inside Velora. Open **Ещё → Verola · Telegram-бот**, enter the BotFather token and your numeric Telegram user ID, then start the service. It reuses the Agnes AI key saved in Velora. Secrets remain in the app's private preferences and are not committed to this repository.
+
+The bot runs only while its foreground service is active and the phone has network access. It currently supports private text chat, `/start`, `/help`, and `/reset`. Telegram images, voice, and persona editing are not yet wired into this Android version.
