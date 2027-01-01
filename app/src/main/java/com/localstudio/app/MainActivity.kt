@@ -168,7 +168,7 @@ private fun StudioApp(
                         onDelete = { target -> characters = characters.filterNot { it == target }; saveCharacters(characters) })
                     3 -> LocalStudioGallery(context, gallery, onRefresh = { gallery = localStudioGallery(context) })
                     4 -> VideoStudioScreen(context, loadPrompt(), onGenerated = { gallery = localStudioGallery(context) })
-                    else -> SettingsScreen()
+                    else -> VerolaSettingsScreen(context)
                 }
             }
         }
