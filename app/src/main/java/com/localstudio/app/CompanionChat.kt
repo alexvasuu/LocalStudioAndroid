@@ -97,21 +97,26 @@ private suspend fun askCompanion(
 }
 
 private suspend fun makeCompanionPhoto(context: Context, prompt: String): File = withContext(Dispatchers.IO) {
-    val encoded = URLEncoder.encode(prompt, "UTF-8")
-    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=768&height=768&nologo=true&private=true&enhance=false")
+    val encoded = URLEncoder.encode(prompt, "UTF-8").replace("+", "%20")
+    // Use the documented Classic free image endpoint; do not route this through paid Gen API.
+    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=768&height=768&nologo=true")
     val connection = (endpoint.openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
         readTimeout = 180000
         setRequestProperty("Accept", "image/*")
+        setRequestProperty("User-Agent", "LocalStudioAndroid/0.8")
+        instanceFollowRedirects = true
     }
     try {
         val status = connection.responseCode
         if (status !in 200..299) {
-            val detail = (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(300) }
-            throw IllegalStateException("Фото API HTTP $status: $detail")
+            val detail = try { (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(300) } } catch (_: Exception) { "" }
+            throw IllegalStateException("Pollinations Classic HTTP $status: ${detail.ifBlank { "проверь доступность бесплатного endpoint и лимит запросов" }}")
         }
+        val contentType = connection.contentType.orEmpty().substringBefore(";").trim().lowercase()
+        if (!contentType.startsWith("image/")) throw IllegalStateException("Ожидалось изображение, сервер вернул $contentType (HTTP $status).")
         val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
-            ?: throw IllegalStateException("Сервис не вернул изображение.")
+            ?: throw IllegalStateException("Сервис вернул повреждённое или неподдерживаемое изображение.")
         val folder = File(context.filesDir, "gallery").apply { mkdirs() }
         val file = File(folder, "companion_${System.currentTimeMillis()}.jpg")
         file.outputStream().use { if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it)) throw IllegalStateException("Не удалось сохранить фото.") }
