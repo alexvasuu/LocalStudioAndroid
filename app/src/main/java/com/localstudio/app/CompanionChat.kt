@@ -234,7 +234,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                                     scope.launch {
                                         try {
                                             val prompt = "Фотореалистичное короткое видео. Вымышленная совершеннолетняя девушка. Внешность строго соответствует: ${character?.look}. Сцена и действие: ${message.text}. Сохраняй то же лицо, волосы и телосложение. Обычная человеческая анатомия, никаких неуказанных животных ушей или фантазийных деталей."
-                                            val file = generateLocalStudioVideo(context, prompt, apiKey, videoModel, 5)
+                                            val file = generateLocalStudioVideo(context, prompt, apiKey, videoModel, 5) { progress -> status = progress }
                                             val updated = messages.toMutableList()
                                             updated[index] = updated[index].copy(mediaPath = file.absolutePath, mediaType = "video")
                                             messages = updated
