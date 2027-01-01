@@ -21,6 +21,21 @@ jobs:
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+      - name: Pollinations free image endpoint smoke test
+        continue-on-error: true
+        shell: bash
+        run: |
+          url='https://image.pollinations.ai/prompt/Local%20Studio%20connectivity%20test?width=256&height=256'
+          code=$(curl -L -sS --max-time 180 -A 'LocalStudioAndroid/0.8' -H 'Accept: image/*' -o /tmp/pollinations-smoke.out -w '%{http_code}' "$url" || true)
+          content_type=$(file --mime-type -b /tmp/pollinations-smoke.out 2>/dev/null || echo unknown)
+          bytes=$(wc -c </tmp/pollinations-smoke.out 2>/dev/null || echo 0)
+          echo "Pollinations smoke test: HTTP $code, $content_type, $bytes bytes"
+          if [[ "$code" != "200" || "$content_type" != image/* || "$bytes" -lt 1024 ]]; then
+            echo "Endpoint check failed; inspect response body:"
+            head -c 500 /tmp/pollinations-smoke.out || true
+            exit 1
+          fi
+          echo "Free image endpoint returned an image successfully."
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Publish APK as a direct download
