@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +35,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
@@ -95,37 +97,79 @@ private fun StudioApp(
     Scaffold(
         containerColor = Ink,
         bottomBar = {
-            NavigationBar(containerColor = Panel) {
+            NavigationBar(
+                containerColor = Color(0xFF171321),
+                tonalElevation = 0.dp,
+                windowInsets = WindowInsets.navigationBars
+            ) {
                 NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Чат") })
                 NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Персонажи") })
                 NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.Collections, null) }, label = { Text("Галерея") })
                 NavigationBarItem(selected = tab == 5, onClick = { tab = 5 }, icon = { Icon(Icons.Default.CameraAlt, null) }, label = { Text("Фото") })
-                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Видео") })
-                NavigationBarItem(selected = tab == 4, onClick = { tab = 4 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Настройки") })
+                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.Movie, null) }, label = { Text("Видео") })
             }
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
-            Spacer(Modifier.height(18.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(42.dp).background(Accent.copy(alpha = .18f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.CameraAlt, null, tint = Pink, modifier = Modifier.size(24.dp))
-                }
-                Column {
-                    Text("LOCAL STUDIO", color = Accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Black)
-                    Text("CREATE • STYLE • SAVE", color = Muted, style = MaterialTheme.typography.labelSmall)
+        Column(
+            Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .background(
+                        Brush.linearGradient(listOf(Color(0xFF38234D), Color(0xFF211A31), Color(0xFF1C1A2B))),
+                        RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
+                    )
+                    .padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 16.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(
+                        Modifier.size(46.dp).background(Color.White.copy(alpha = .10f), RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, null, tint = Accent, modifier = Modifier.size(25.dp))
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("LOCAL STUDIO", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
+                        Text("ТВОЯ ТВОРЧЕСКАЯ СТУДИЯ", color = Color(0xFFD8C9E7), style = MaterialTheme.typography.labelSmall)
+                    }
+                    IconButton(
+                        onClick = { tab = 4 },
+                        modifier = Modifier.size(42.dp).background(Color.White.copy(alpha = .09f), CircleShape)
+                    ) {
+                        Icon(Icons.Default.Settings, contentDescription = "Настройки", tint = Color.White)
+                    }
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Text(listOf("Твой чат", "Мои персонажи", "Галерея", "Видеостудия", "Настройки", "Фотостудия")[tab], style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(14.dp))
-            when (tab) {
-                0 -> CompanionChatScreen(context, characters, onGenerated = { gallery = localStudioGallery(context) })
-                1 -> CharactersScreen(characters, onCreate = { showCreate = true }, onEdit = { editingCharacter = it })
-                2 -> LocalStudioGallery(context, gallery, onRefresh = { gallery = localStudioGallery(context) })
-                3 -> VideoStudioScreen(context, loadPrompt(), onGenerated = { gallery = localStudioGallery(context) })
-                5 -> ImageStudioScreen(context, characters, loadPrompt(), savePrompt, onGenerated = { gallery = localStudioGallery(context) })
-                else -> SettingsScreen()
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    listOf("Твой чат", "Мои персонажи", "Медиатека", "Видеостудия", "Настройки", "Фотостудия")[tab],
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Text(
+                    when (tab) {
+                        0 -> "Общайся и создавай моменты"
+                        1 -> "Создавай и настраивай образы"
+                        2 -> "Всё созданное — в одном месте"
+                        3 -> "Превращай идеи в видео"
+                        4 -> "Настрой приложение под себя"
+                        else -> "Создавай изображения по своему описанию"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted
+                )
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                    0 -> CompanionChatScreen(context, characters, onGenerated = { gallery = localStudioGallery(context) })
+                    1 -> CharactersScreen(characters, onCreate = { showCreate = true }, onEdit = { editingCharacter = it })
+                    2 -> LocalStudioGallery(context, gallery, onRefresh = { gallery = localStudioGallery(context) })
+                    3 -> VideoStudioScreen(context, loadPrompt(), onGenerated = { gallery = localStudioGallery(context) })
+                    5 -> ImageStudioScreen(context, characters, loadPrompt(), savePrompt, onGenerated = { gallery = localStudioGallery(context) })
+                    else -> SettingsScreen()
+                }
             }
         }
     }
