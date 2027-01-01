@@ -98,7 +98,10 @@ internal suspend fun generateLocalStudioVideo(
         var failedMessage: String? = null
 
         // Jobs are asynchronous; poll every five seconds for up to 30 minutes.
-        repeat(360) { attempt ->
+        var completed = false
+        var failedMessage: String? = null
+        var attempt = 0
+        while (attempt < 360 && !completed && failedMessage == null) {
             Thread.sleep(5000)
             val statusConnection = (statusUrl.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20000
@@ -117,11 +120,9 @@ internal suspend fun generateLocalStudioVideo(
                     "succeeded" -> {
                         completed = true
                         withContext(Dispatchers.Main) { onProgress("Видео готово. Загружаю MP4 на телефон…") }
-                        return@repeat
                     }
                     "failed", "cancelled", "canceled" -> {
                         failedMessage = job.optString("error").ifBlank { "Задание завершилось с ошибкой на стороне модели." }
-                        return@repeat
                     }
                     else -> {
                         val elapsed = (attempt + 1) * 5
@@ -129,7 +130,7 @@ internal suspend fun generateLocalStudioVideo(
                     }
                 }
             } finally { statusConnection.disconnect() }
-            if (completed || failedMessage != null) return@repeat
+            attempt++
         }
 
         if (failedMessage != null) throw IllegalStateException(failedMessage!!)
