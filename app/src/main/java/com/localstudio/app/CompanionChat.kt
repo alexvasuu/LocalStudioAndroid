@@ -155,7 +155,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
             }
             if (apiKey.isBlank()) {
                 OutlinedTextField(apiKey, { apiKey = it.trim() }, modifier = Modifier.fillMaxWidth(), label = { Text("Pollinations API-ключ (sk_…)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                Text("Ключ нужен для ИИ-ответов. Он используется только в этой сессии.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                Text("Для ИИ-чата нужен API-ключ Pollinations. Бесплатные модели могут требовать доступный Quest-баланс; платное пополнение не обязательно для фото, но доступность чата зависит от условий аккаунта. Ключ хранится только в этой сессии.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             }
             OutlinedTextField(videoApiKey, { videoApiKey = it.trim() }, modifier = Modifier.fillMaxWidth(), label = { Text("Бесплатный Zhipu API Key для видео") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
             Text("Отдельный ключ для CogVideoX-Flash. Не использует баланс Pollinations.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
