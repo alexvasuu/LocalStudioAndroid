@@ -41,7 +41,8 @@ internal suspend fun requestAiHordeImage(
     referenceImage: File? = null,
     apiKey: String = context.getSharedPreferences("local_studio", Context.MODE_PRIVATE).getString("aihorde_api_key", "").orEmpty(),
     allowNsfw: Boolean = false,
-    negativePrompt: String = ""
+    negativePrompt: String = "",
+    onProgress: (String) -> Unit = {}
 ): File = withContext(Dispatchers.IO) {
     require(allowCommunitySharing) {
         "Сначала разреши отправку запроса в общедоступную сеть AI Horde. Там работают компьютеры добровольцев; анонимные запросы могут быть общедоступны."
@@ -141,8 +142,11 @@ internal suspend fun requestAiHordeImage(
 
     var completed = false
     var lastQueuePosition = -1
-    for (attempt in 0 until 180) {
-        delay(4000)
+    var lastProgressMessage = ""
+    // AI Horde caches check responses for one second; poll every two seconds for useful,
+    // low-noise progress updates without hammering the public service.
+    for (attempt in 0 until 360) {
+        delay(2000)
         val check = (URL("https://aihorde.net/api/v2/generate/check/$requestId").openConnection() as HttpURLConnection).apply {
             connectTimeout = 15000
             readTimeout = 20000
@@ -157,8 +161,31 @@ internal suspend fun requestAiHordeImage(
             if (status !in 200..299) throw IllegalStateException("Не удалось проверить очередь AI Horde (HTTP $status).")
             val json = JSONObject(body)
             // The API exposes both the boolean done flag and finished count.
-            completed = json.optBoolean("done", false) || json.optInt("finished", 0) >= 1
+            val waiting = json.optInt("waiting", 0)
+            val processing = json.optInt("processing", 0)
+            val finished = json.optInt("finished", 0)
+            completed = json.optBoolean("done", false) || finished >= 1
             lastQueuePosition = json.optInt("queue_position", lastQueuePosition)
+            val waitSeconds = json.optInt("wait_time", -1)
+            val possible = json.optBoolean("is_possible", true)
+            val mightStall = json.optBoolean("might_stall", false)
+            val progressMessage = when {
+                completed -> "Изображение готово — загружаю его на телефон…"
+                processing > 0 -> "Генератор уже обрабатывает запрос. Это этап создания изображения…"
+                waiting > 0 && !possible -> "Задание в очереди, но сейчас нет подходящего свободного генератора. Ожидаю появления…"
+                waiting > 0 -> {
+                    val eta = if (waitSeconds >= 0) {
+                        if (waitSeconds >= 60) "примерно ${waitSeconds / 60} мин" else "примерно ${waitSeconds} сек"
+                    } else "время пока неизвестно"
+                    "Ожидаю генератор: позиция ${lastQueuePosition.coerceAtLeast(0)}, оценка ожидания $eta" +
+                        if (mightStall) ". Очередь может задержаться." else "…"
+                }
+                else -> "Задание принято AI Horde. Жду назначения генератора…"
+            }
+            if (progressMessage != lastProgressMessage) {
+                lastProgressMessage = progressMessage
+                onProgress(progressMessage)
+            }
             if (json.optBoolean("faulted", false)) {
                 val reason = listOf(
                     json.optString("fault_reason"),
@@ -277,9 +304,10 @@ internal suspend fun requestLocalStudioImage(
     comfyUrl: String = "",
     comfyCheckpoint: String = "",
     negativePrompt: String = "",
-    allowNsfw: Boolean = false
+    allowNsfw: Boolean = false,
+    onProgress: (String) -> Unit = {}
 ): File = requestAiHordeImage(
-    context, prompt, width, height, seed, allowCommunitySharing, referenceImage, apiKey, allowNsfw, negativePrompt
+    context, prompt, width, height, seed, allowCommunitySharing, referenceImage, apiKey, allowNsfw, negativePrompt, onProgress
 )
 
 internal fun localStudioGallery(context: Context): List<File> =
@@ -413,7 +441,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                                 } else {
                                     "$fullPrompt\nВАРИАНТ КАДРА ${index + 1}: сохрани лицо и все черты персонажа по референсу; меняй только ракурс камеры, небольшую вариацию позы и момент съёмки. Не меняй внешность, одежду или место."
                                 }
-                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted, referenceImage = reference, apiKey = hordeApiKey, negativePrompt = negative, allowNsfw = adultContentAccepted)
+                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted, referenceImage = reference, apiKey = hordeApiKey, negativePrompt = negative, allowNsfw = adultContentAccepted, onProgress = { message -> status = message })
                                 if (index == 0 && selectedCharacter != null && reference == null) {
                                     onCharacterUpdated(selectedCharacter.copy(referenceImagePath = file.absolutePath))
                                 }
