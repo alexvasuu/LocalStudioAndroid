@@ -62,7 +62,7 @@ private suspend fun askCompanion(
         .put("temperature", 0.8)
         .put("presence_penalty", 0.15)
         .put("frequency_penalty", 0.35)
-        .put("max_tokens", 600)
+        .put("max_tokens", 900)
     val connection = (URL("https://apihub.agnes-ai.com/v1/chat/completions").openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
         readTimeout = 120000
@@ -107,17 +107,18 @@ private suspend fun askCompanion(
 
 private suspend fun makeCompanionPhoto(context: Context, prompt: String, allowCommunitySharing: Boolean, character: Character): File {
     val reference = character.referenceImagePath.takeIf { it.isNotBlank() }?.let { File(it).takeIf(File::exists) }
-        ?: throw IllegalStateException("У персонажа нет сохранённого референс-портрета. Сначала создай его во вкладке «Персонажи» — без исходного фото генератор не сможет удержать её лицо.")
-    return requestLocalStudioImage(context, prompt, 768, 768, allowCommunitySharing = allowCommunitySharing, referenceImage = reference)
+    // First chat photo is text-to-image; it becomes the saved identity reference for later img2img turns.
+    return requestLocalStudioImage(context, prompt, 384, 512, allowCommunitySharing = allowCommunitySharing, referenceImage = reference)
 }
 
 @Composable
-internal fun CompanionChatScreen(context: Context, characters: List<Character>, onGenerated: () -> Unit, initialCharacterName: String = "") {
+internal fun CompanionChatScreen(context: Context, characters: List<Character>, onGenerated: () -> Unit, onCharacterUpdated: (Character) -> Unit, initialCharacterName: String = "") {
     val prefs = remember { context.getSharedPreferences("local_studio", Context.MODE_PRIVATE) }
     var selected by remember(characters, initialCharacterName) { mutableStateOf(initialCharacterName.takeIf { name -> characters.any { it.name == name } } ?: characters.firstOrNull()?.name.orEmpty()) }
     var apiKey by remember { mutableStateOf(prefs.getString("agnes_api_key", "") ?: "") }
     var draft by remember { mutableStateOf("") }
-    var autoPhoto by remember { mutableStateOf(false) }
+    var autoPhoto by remember { mutableStateOf(prefs.getBoolean("companion_auto_photo", false)) }
+    var showChatSettings by remember { mutableStateOf(false) }
     var communitySharingAccepted by remember { mutableStateOf(prefs.getBoolean("aihorde_sharing_accepted", false)) }
     var hotMode by remember { mutableStateOf(prefs.getBoolean("companion_hot_mode", false)) }
     var roleplayStyle by remember { mutableStateOf(prefs.getString("companion_roleplay_style", "Игривый") ?: "Игривый") }
@@ -232,33 +233,41 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                     }
                 }
             }
-            OutlinedTextField(
-                value = apiKey,
-                onValueChange = { apiKey = it.trim(); prefs.edit().putString("agnes_api_key", it.trim()).apply() },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Бесплатный API-ключ Agnes AI") },
-                placeholder = { Text("Вставь бесплатный ключ Agnes AI") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation()
-            )
-            Text(
-                if (apiKey.isNotBlank()) "Ключ сохранён локально в данных приложения на этом телефоне."
-                else "Для чата используется бесплатный доступ Agnes AI. Ключ сохраняется локально в данных приложения. Не подключай платный план и не пополняй баланс.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.secondary
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = communitySharingAccepted, onCheckedChange = {
-                    communitySharingAccepted = it
-                    prefs.edit().putBoolean("aihorde_sharing_accepted", it).apply()
-                })
-                Text("Разрешаю отправлять запросы и изображения в AI Horde (общедоступная сеть добровольцев).", style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { showChatSettings = !showChatSettings }, modifier = Modifier.fillMaxWidth()) {
+                Text((if (showChatSettings) "Скрыть настройки" else "Настройки чата · ") +
+                    (if (autoPhoto) "фото включены" else "фото выключены") +
+                    (if (apiKey.isBlank()) " · нужен ключ Agnes" else ""))
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = autoPhoto, onCheckedChange = { autoPhoto = it }, enabled = communitySharingAccepted)
-                Column(Modifier.weight(1f)) {
-                    Text("Фото к каждому ответу", fontWeight = FontWeight.SemiBold)
-                    Text("Бесплатная очередь добровольцев; время ожидания меняется. Анонимные задания могут быть общедоступны.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            if (showChatSettings) {
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it.trim(); prefs.edit().putString("agnes_api_key", it.trim()).apply() },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("API-ключ Agnes AI") },
+                    placeholder = { Text("Вставь ключ Agnes AI") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation()
+                )
+                Text(if (apiKey.isNotBlank()) "Ключ хранится локально на телефоне. Не публикуй его."
+                    else "Для ответов чата нужен ключ Agnes AI. Не подключай платный план и не пополняй баланс.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = communitySharingAccepted, onCheckedChange = {
+                        communitySharingAccepted = it
+                        prefs.edit().putBoolean("aihorde_sharing_accepted", it).apply()
+                        if (!it && autoPhoto) { autoPhoto = false; prefs.edit().putBoolean("companion_auto_photo", false).apply() }
+                    })
+                    Text("Разрешаю отправку запросов и изображений в общую очередь AI Horde.", style = MaterialTheme.typography.bodySmall)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = autoPhoto, onCheckedChange = {
+                        autoPhoto = it
+                        prefs.edit().putBoolean("companion_auto_photo", it).apply()
+                    }, enabled = communitySharingAccepted)
+                    Column(Modifier.weight(1f)) {
+                        Text("Фото к каждому ответу", fontWeight = FontWeight.SemiBold)
+                        Text("Очередь добровольцев может ждать; задания могут быть общедоступны.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    }
                 }
             }
             LazyColumn(
@@ -279,14 +288,14 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                     val mine = message.role == "user"
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
                         Column(
-                            Modifier.widthIn(max = 320.dp).background(
+                            Modifier.widthIn(max = 360.dp).background(
                                 if (mine) MaterialTheme.colorScheme.primary.copy(alpha = .22f) else MaterialTheme.colorScheme.surface,
                                 RoundedCornerShape(18.dp)
                             ).padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(if (mine) "Ты" else character?.name ?: "Она", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
-                            Text(message.text)
+                            Text(message.text, style = MaterialTheme.typography.bodyLarge)
                             if (message.mediaPath.isNotBlank()) {
                                 val file = File(message.mediaPath)
                                 if (file.exists() && message.mediaType == "image") {
@@ -361,6 +370,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                                         try {
                                             val photoPrompt = "Photorealistic candid snapshot of the same fictional adult woman. Character identity and appearance MUST match exactly: ${character.look}. Current moment/action: ${userText}. Her reaction and activity: ${answer}. ${if (hotMode) "Tasteful sensual adult fashion editorial, elegant lingerie or revealing eveningwear, fully covered breasts, non-explicit pose, cinematic soft lighting." else "Natural candid smartphone photo, realistic environment, coherent lighting."} No extra accessories, no animal ears, no tail, no fantasy features unless explicitly in character description. Adult woman age ${character.age}."
                                             val file = makeCompanionPhoto(context, photoPrompt, communitySharingAccepted, character)
+                                            if (character.referenceImagePath.isBlank() || !File(character.referenceImagePath).exists()) onCharacterUpdated(character.copy(referenceImagePath = file.absolutePath))
                                             updated = updated.toMutableList().also { it[ it.lastIndex ] = it.last().copy(mediaPath = file.absolutePath, mediaType = "image") }
                                             messages = updated
                                             persist(updated)
@@ -394,6 +404,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                                     try {
                                         val photoPrompt = "Photorealistic candid snapshot of the same fictional adult woman. Character identity and appearance MUST match exactly: ${character.look}. Current moment/action: ${userText}. Her reaction and activity: ${answer}. ${if (hotMode) "Tasteful sensual adult fashion editorial, elegant lingerie or revealing eveningwear, fully covered breasts, non-explicit pose, cinematic soft lighting." else "Natural candid smartphone photo, realistic environment, coherent lighting."} No extra accessories, no animal ears, no tail, no fantasy features unless explicitly in character description. Adult woman age ${character.age}."
                                         val file = makeCompanionPhoto(context, photoPrompt, communitySharingAccepted, character)
+                                        if (character.referenceImagePath.isBlank() || !File(character.referenceImagePath).exists()) onCharacterUpdated(character.copy(referenceImagePath = file.absolutePath))
                                         updated = updated.toMutableList().also { it[it.lastIndex] = it.last().copy(mediaPath = file.absolutePath, mediaType = "image") }
                                         messages = updated
                                         persist(updated)
