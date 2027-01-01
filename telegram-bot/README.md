@@ -2,23 +2,32 @@
 
 Приватный бот с allowlist по Telegram user ID, диалогом с персонажем, настройкой персонажа и фото через бесплатную очередь AI Horde.
 
-## Важные ограничения и приватность
+## Ограничения и приватность
 - Бот отвечает только Telegram ID из `OWNER_TELEGRAM_ID`.
-- Для текстового общения требуется собственный ключ Agnes AI с доступным бесплатным тарифом. Платные тарифы не включаются и не предполагаются.
-- Фото используют общую добровольную сеть AI Horde. Запросы и изображения могут быть общедоступны. Бот спрашивает отдельное согласие до первой отправки.
-- Очередь AI Horde может быть долгой или недоступной; бот не может ускорить добровольных работников.
+- Для текстового общения требуется ключ Agnes AI с доступным бесплатным тарифом. Платный тариф не предполагается; бесплатный доступ и квоты провайдера не гарантируются.
+- Фото используют общую добровольную сеть AI Horde. Запросы и изображения могут быть общедоступны; бот спрашивает отдельное согласие до первой отправки.
+- Очередь AI Horde может быть долгой или недоступной.
 - Персонажи должны быть вымышленными и совершеннолетними.
-- Telegram Bot API принимает фото как multipart или URL; перед публичным развёртыванием проверить доставку фото через sendPhoto. Этот MVP пока сохраняет архитектуру polling задач, но требует интеграционного теста доставки бинарного изображения.
+- D1-таблица создаётся автоматически при первом обращении к Worker.
 
-## Настройка
-1. Создать бота через @BotFather и сохранить токен.
-2. Создать Cloudflare Worker и D1 database (бесплатные лимиты Cloudflare могут меняться).
-3. Выполнить `wrangler d1 execute velora-private --remote --file=telegram-bot/schema.sql`.
-4. В `wrangler.toml` заменить `database_id` на ID D1.
-5. Добавить секреты Worker: `TELEGRAM_BOT_TOKEN`, `OWNER_TELEGRAM_ID`, `AGNES_API_KEY`.
-6. Развернуть Worker и установить webhook: `https://api.telegram.org/bot<TOKEN>/setWebhook?url=<WORKER_URL>`.
+## Развёртывание без API-токена GitHub Actions
+1. В Cloudflare открой **Workers & Pages → Create application → Connect to Git**.
+2. Подключи GitHub и выбери репозиторий `alexvasuu/LocalStudioAndroid`, ветку `telegram-private-bot`.
+3. Укажи Root directory: `telegram-bot`; Build command: `npm install`; Deploy command: `npx wrangler deploy`.
+4. После первого развёртывания открой Worker **verola-bot → Settings → Variables and Secrets** и добавь секреты:
+   - `TELEGRAM_BOT_TOKEN` — токен от @BotFather;
+   - `OWNER_TELEGRAM_ID` — твой числовой Telegram ID;
+   - `AGNES_API_KEY` — ключ Agnes AI (если бесплатный доступ доступен).
+5. Проверь, что D1 binding `DB` привязан к базе `verola-db` (ID уже указан в `wrangler.toml`).
+6. Скопируй URL Worker и установи Telegram webhook, открыв в браузере адрес:
+   `https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook?url=<WORKER_URL>`
+   Подставь свои значения, не отправляй токен в чат и не публикуй ссылку.
+7. Напиши боту `/start`.
 
-## Запуск локально
+## Автоматические обновления
+После подключения Git Cloudflare будет собирать и развёртывать изменения из ветки `telegram-private-bot`. GitHub Actions с Cloudflare API-токеном больше не нужен.
+
+## Локальный запуск
 `cd telegram-bot && npm install && npx wrangler dev`
 
 Не коммить токены или ключи в Git.
