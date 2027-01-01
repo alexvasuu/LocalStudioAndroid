@@ -112,9 +112,9 @@ private suspend fun makeCompanionPhoto(context: Context, prompt: String, allowCo
 }
 
 @Composable
-internal fun CompanionChatScreen(context: Context, characters: List<Character>, onGenerated: () -> Unit) {
+internal fun CompanionChatScreen(context: Context, characters: List<Character>, onGenerated: () -> Unit, initialCharacterName: String = "") {
     val prefs = remember { context.getSharedPreferences("local_studio", Context.MODE_PRIVATE) }
-    var selected by remember(characters) { mutableStateOf(characters.firstOrNull()?.name.orEmpty()) }
+    var selected by remember(characters, initialCharacterName) { mutableStateOf(initialCharacterName.takeIf { name -> characters.any { it.name == name } } ?: characters.firstOrNull()?.name.orEmpty()) }
     var apiKey by remember { mutableStateOf(prefs.getString("agnes_api_key", "") ?: "") }
     var draft by remember { mutableStateOf("") }
     var autoPhoto by remember { mutableStateOf(false) }
