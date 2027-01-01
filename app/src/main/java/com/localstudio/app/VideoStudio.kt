@@ -157,7 +157,7 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                     Spacer(Modifier.width(8.dp))
                     Text("AI-видеостудия", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                 }
-                Text("Бесплатная модель CogVideoX-Flash от Zhipu. Запрос отправляется напрямую в асинхронный API; после завершения MP4 скачивается в галерею.", style = MaterialTheme.typography.bodySmall)
+                Text("CogVideoX-Flash от Zhipu. Запрос отправляется напрямую в асинхронный API; после завершения MP4 скачивается в галерею. Нужен API-ключ, доступность бесплатного режима зависит от аккаунта и квот.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it.trim() },
@@ -167,7 +167,7 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation()
                 )
-                Text("Модель CogVideoX-Flash указана в официальном прайсе как бесплатная. Ключ API нужен для авторизации, но платный баланс для этой модели не должен требоваться. У аккаунта могут быть лимиты запросов.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                Text("CogVideoX-Flash публично указывается как модель с нулевой ценой, но Zhipu может ограничивать доступ по аккаунту или квотам. Не пополняй баланс ради обхода ошибки 402 — приложение не переключается на платные модели.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
@@ -219,7 +219,7 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
         Card {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("О бесплатном режиме", fontWeight = FontWeight.Bold)
-                Text("Используется CogVideoX-Flash от Zhipu (официальная цена: бесплатно). Нужен бесплатный API Key. Действуют ограничения скорости и доступности сервиса; платные модели не вызываются.", style = MaterialTheme.typography.bodySmall)
+                Text("Запрашивается только CogVideoX-Flash. API-ключ обязателен; бесплатный доступ и квоты зависят от аккаунта. Приложение не переключается на платные модели и не должно требовать пополнения; если провайдер вернёт ошибку оплаты (HTTP 402), генерация остановится.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
