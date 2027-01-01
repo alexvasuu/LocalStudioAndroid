@@ -70,6 +70,9 @@ class VerolaBotService : Service() {
                         if (!active.get()) break
                         val u = updates.getJSONObject(i)
                         offset = u.optLong("update_id", offset - 1) + 1
+                        // Save the offset before any early-continue path, so malformed or
+                        // unauthorized updates are not processed repeatedly after reconnect.
+                        prefs.edit().putLong("verola_update_offset", offset).apply()
                         val msg = u.optJSONObject("message") ?: continue
                         val from = msg.optJSONObject("from") ?: continue
                         val chatId = msg.optJSONObject("chat")?.optLong("id") ?: continue
@@ -85,9 +88,11 @@ class VerolaBotService : Service() {
                             incoming.isBlank() -> "Пока я принимаю текстовые сообщения."
                             incoming == "/start" || incoming == "/help" -> {
                                 val url = prefs.getString("verola_webapp_url", "").orEmpty().trim()
+                                val greeting = "Привет! Я Verola 💜 Напиши мне сообщение — отвечу через Agnes AI.\\nКоманды: /help, /status, /reset."
                                 if (url.startsWith("https://")) sendWithWebApp(token, chatId,
                                     "Привет! Я Verola 💜 Открой приложение кнопкой ниже или напиши мне здесь.", url)
-                                "Привет! Я Verola 💜 Напиши мне сообщение — отвечу через Agnes AI.\nКоманды: /help, /status, /reset."
+                                else send(token, chatId, greeting)
+                                continue
                             }
                             incoming == "/status" -> "Я подключена к Telegram. ИИ-ключ " +
                                 (if (prefs.getString("agnes_api_key", "").isNullOrBlank()) "не задан" else "сохранён") + "."
@@ -97,7 +102,7 @@ class VerolaBotService : Service() {
                                 "Не удалось получить ответ ИИ: " + (e.message?.take(180) ?: "ошибка сервиса") + ". Проверь ключ Agnes AI."
                             }
                         }
-                        if (incoming != "/start" && incoming != "/help") send(token, chatId, reply)
+                        send(token, chatId, reply)
                         prefs.edit().putLong("verola_update_offset", offset).apply()
                     }
                 } catch (e: InterruptedException) { break }
