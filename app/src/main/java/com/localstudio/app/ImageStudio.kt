@@ -35,21 +35,33 @@ internal suspend fun requestLocalStudioImage(context: Context, prompt: String, w
         connectTimeout = 30000
         readTimeout = 180000
         requestMethod = "GET"
-        setRequestProperty("User-Agent", "LocalStudioAndroid/0.4")
+        setRequestProperty("Accept", "image/*")
+        setRequestProperty("User-Agent", "LocalStudioAndroid/0.8")
+        instanceFollowRedirects = true
     }
     try {
         val status = connection.responseCode
+        val contentType = connection.contentType.orEmpty().substringBefore(";").trim().lowercase()
         if (status !in 200..299) {
+            val retryAfter = connection.getHeaderField("Retry-After")
+            val detail = try {
+                (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(350) }
+            } catch (_: Exception) { "" }
+            val wait = if (retryAfter.isNullOrBlank()) "" else "Повтори через $retryAfter сек. "
             val message = when (status) {
-                402 -> "HTTP 402: бесплатный доступ сейчас недоступен или сервис требует оплату. Это ограничение внешнего сервиса — повторные запросы его не снимут. Попробуй позже."
-                429 -> "HTTP 429: слишком много запросов. Подожди около минуты и попробуй снова."
-                in 500..599 -> "Сервис временно неисправен (HTTP $status). Попробуй позже."
-                else -> "Сервис вернул ошибку HTTP $status."
+                402 -> "Бесплатный лимит Pollinations исчерпан. $wait$detail"
+                429 -> "Слишком много запросов. $wait$detail"
+                in 500..599 -> "Pollinations временно недоступен (HTTP $status). $detail"
+                else -> "Pollinations вернул HTTP $status. $detail"
             }
             throw IllegalStateException(message)
         }
+        if (!contentType.startsWith("image/")) {
+            val body = try { connection.inputStream.bufferedReader().use { it.readText().take(350) } } catch (_: Exception) { "" }
+            throw IllegalStateException("Вместо изображения сервис вернул $contentType (HTTP $status). ${body.ifBlank { "Проверь лимит бесплатных запросов и доступность Pollinations." }}")
+        }
         val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
-            ?: throw IllegalStateException("Сервис не вернул корректное изображение.")
+            ?: throw IllegalStateException("Ответ помечен как $contentType, но изображение повреждено или не поддерживается.")
         val folder = File(context.filesDir, "gallery").apply { mkdirs() }
         val output = File(folder, "localstudio_${System.currentTimeMillis()}.jpg")
         output.outputStream().use { stream ->
