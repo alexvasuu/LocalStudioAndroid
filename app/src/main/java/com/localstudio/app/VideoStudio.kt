@@ -60,6 +60,7 @@ internal suspend fun generateLocalStudioVideo(
             .put("mode", "text")
             .put("size", "720P")
             .put("aspect_ratio", "16:9")
+            .put("n", 1)
         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
         val status = connection.responseCode
         val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
@@ -98,9 +99,9 @@ internal suspend fun generateLocalStudioVideo(
             val pollBody = (if (pollStatus in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (pollStatus !in 200..299) {
-                if (pollStatus == 429 || pollStatus == 503) {
+                if (pollStatus == 408 || pollStatus == 429 || pollStatus == 500 || pollStatus == 502 || pollStatus == 503 || pollStatus == 504) {
                     connection.disconnect()
-                    delay(5000)
+                    delay((2000L * (1L shl (attempt / 3).coerceAtMost(3))).coerceAtMost(15000L))
                     continue
                 }
                 val detail = try {
@@ -124,7 +125,10 @@ internal suspend fun generateLocalStudioVideo(
                     break
                 }
                 "failed", "error", "cancelled" -> {
-                    failure = state.optString("error").ifBlank { "Agnes AI не смог завершить генерацию." }
+                    failure = state.optJSONObject("error")?.optString("message")
+                        ?.takeIf { it.isNotBlank() && it != "null" }
+                        ?: state.optString("error").takeIf { it.isNotBlank() && it != "null" }
+                        ?: "Agnes AI не смог завершить генерацию."
                     break
                 }
             }
