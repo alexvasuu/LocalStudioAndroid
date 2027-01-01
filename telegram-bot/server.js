@@ -27,7 +27,6 @@ function verifyInitData(initData) {
   const nowSeconds = Math.floor(Date.now() / 1000);
   if (!authDate || authDate > nowSeconds + 30 || nowSeconds - authDate > 86400) return null;
   params.delete("hash");
-  params.delete("signature");
   const checkString = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join("\n");
   const secret = createHmac("sha256", BOT_TOKEN).update("WebAppData").digest();
   const expected = createHmac("sha256", secret).update(checkString).digest("hex");
