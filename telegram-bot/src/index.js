@@ -67,8 +67,13 @@ async function pollJobs(env) {
       const d=await fetch(`${HORDE}/generate/status/${c.pending_job}`,{headers:{apikey:"0000000000"}});
       const result=await d.json(); const url=result.generations?.[0]?.img;
       if(url) {
-        const image=await fetch(url); const bytes=await image.arrayBuffer();
-        await tg(env,"sendPhoto",{chat_id:Number(c.user_id),photo:Array.from(new Uint8Array(bytes)).reduce((a,b)=>a+b.toString(16).padStart(2,"0"),"")});
+        const image=await fetch(url);
+        if(!image.ok) throw new Error("Не удалось скачать изображение");
+        const form=new FormData();
+        form.set("chat_id",String(c.user_id));
+        form.set("photo",new File([await image.arrayBuffer()],"velora.jpg",{type:"image/jpeg"}));
+        const sent=await fetch(API+"/bot"+env.TELEGRAM_BOT_TOKEN+"/sendPhoto",{method:"POST",body:form});
+        if(!sent.ok) throw new Error("Telegram не принял изображение");
       } else await send(env,Number(c.user_id),"Очередь завершилась, но изображение не вернулось. Попробуй ещё раз.");
       await env.DB.prepare("UPDATE chats SET pending_job=NULL WHERE user_id=?").bind(c.user_id).run();
     } catch(e) { /* retry on next scheduled tick */ }
