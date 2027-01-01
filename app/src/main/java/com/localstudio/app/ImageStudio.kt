@@ -50,7 +50,7 @@ internal suspend fun requestLocalStudioImage(
         requestMethod = "POST"
         doOutput = true
         setRequestProperty("apikey", apiKey.trim())
-        setRequestProperty("Client-Agent", "Velora:1.0.9:https://github.com/alexvasuu/LocalStudioAndroid")
+        setRequestProperty("Client-Agent", "Velora:1.1.0:https://github.com/alexvasuu/LocalStudioAndroid")
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
         setRequestProperty("Accept", "application/json")
     }
@@ -127,7 +127,7 @@ internal suspend fun requestLocalStudioImage(
             connectTimeout = 15000
             readTimeout = 20000
             requestMethod = "GET"
-            setRequestProperty("Client-Agent", "Velora:1.0.9:https://github.com/alexvasuu/LocalStudioAndroid")
+            setRequestProperty("Client-Agent", "Velora:1.1.0:https://github.com/alexvasuu/LocalStudioAndroid")
             setRequestProperty("Accept", "application/json")
         }
         try {
@@ -157,7 +157,7 @@ internal suspend fun requestLocalStudioImage(
         connectTimeout = 15000
         readTimeout = 30000
         requestMethod = "GET"
-        setRequestProperty("Client-Agent", "Velora:1.0.9:https://github.com/alexvasuu/LocalStudioAndroid")
+        setRequestProperty("Client-Agent", "Velora:1.1.0:https://github.com/alexvasuu/LocalStudioAndroid")
         setRequestProperty("Accept", "application/json")
     }
     val imageUrl: String
