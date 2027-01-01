@@ -254,6 +254,40 @@ private fun CharactersScreen(characters: List<Character>, onCreate: () -> Unit, 
 }
 
 @Composable
+private fun SettingsScreen() {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("Твои данные", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text("Персонажи, переписки и галерея хранятся локально на этом устройстве. API-ключи сохраняются в локальных настройках приложения.", color = Muted)
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("Бесплатные провайдеры", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text("AI Horde зависит от доступности добровольных worker-компьютеров. Очередь может быть долгой, а некоторые запросы могут требовать kudos. Agnes AI может временно ограничивать модели или доступ к видео. Velora не пополняет баланс и не выполняет оплату.", color = Muted)
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("Приватность и безопасность", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text("Для генерации данные передаются выбранному внешнему сервису. Перед включением AI Horde ознакомься с условиями общей очереди: анонимные задания могут быть общедоступны. Поддерживаются только вымышленные совершеннолетние персонажи.", color = Muted)
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("О приложении", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text("Velora 1.1.0 Global Update · Android 8.0+", color = Accent, fontWeight = FontWeight.SemiBold)
+                Text("CREATE · CHAT · IMAGINE", color = Muted, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
 private fun EmptyState(title: String, subtitle: String) {
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
