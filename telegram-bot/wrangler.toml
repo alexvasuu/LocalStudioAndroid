@@ -4,8 +4,8 @@ compatibility_date = "2026-12-15"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "velora-private"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_name = "verola-db"
+database_id = "6c3cf364-012f-4910-a6df-010cfc3c61f6"
 
 [triggers]
 crons = ["*/1 * * * *"]
