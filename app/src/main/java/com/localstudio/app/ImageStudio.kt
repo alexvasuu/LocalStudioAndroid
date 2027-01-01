@@ -352,7 +352,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("Разрешить общую очередь AI Horde", fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Запрос и результат могут быть доступны участникам сети. Без этого согласия бесплатная генерация не запускается.",
+                            "Для бесплатного анонимного режима AI Horde используется общая обработка добровольцами и shared-режим передачи результата в набор данных. Не отправляй личные фотографии. Без согласия генерация не запускается.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -433,6 +433,13 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                     else Icon(Icons.Default.AutoAwesome, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(if (running) "Генерирую…" else "Сгенерировать изображение")
+                }
+                if (!communitySharingAccepted && !running) {
+                    Text(
+                        "Чтобы запустить бесплатную генерацию, включи переключатель «Разрешить общую очередь AI Horde» выше. Личный API-ключ не обязателен.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
                 if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { showPromptDetails = !showPromptDetails }) { Text(if (showPromptDetails) "Скрыть технический промпт" else "Показать технический промпт") }
