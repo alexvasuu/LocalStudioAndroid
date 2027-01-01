@@ -130,7 +130,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var videoForIndex by remember { mutableIntStateOf(-1) }
-    var videoModel by remember { mutableStateOf("bytedance/seedance-2.0-fast") }
+    var videoApiKey by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val character = characters.firstOrNull { it.name == selected }
     val historyKey = "companion_chat_" + selected.hashCode()
@@ -176,8 +176,10 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
             }
             if (apiKey.isBlank()) {
                 OutlinedTextField(apiKey, { apiKey = it.trim() }, modifier = Modifier.fillMaxWidth(), label = { Text("Pollinations API-ключ (sk_…)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                Text("Ключ нужен для ИИ-ответов и фото. Он используется только в этой сессии. Создать ключ: enter.pollinations.ai", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                Text("Ключ нужен для ИИ-ответов. Он используется только в этой сессии.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             }
+            OutlinedTextField(videoApiKey, { videoApiKey = it.trim() }, modifier = Modifier.fillMaxWidth(), label = { Text("Бесплатный Zhipu API Key для видео") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            Text("Отдельный ключ для CogVideoX-Flash. Не использует баланс Pollinations.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(checked = autoPhoto, onCheckedChange = { autoPhoto = it })
                 Column(Modifier.weight(1f)) {
@@ -226,7 +228,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                                     }, modifier = Modifier.fillMaxWidth().height(220.dp))
                                 }
                             }
-                            if (!mine && message.mediaType != "video" && apiKey.startsWith("sk_")) {
+                            if (!mine && message.mediaType != "video" && videoApiKey.isNotBlank()) {
                                 TextButton(onClick = {
                                     videoForIndex = index
                                     busy = true
@@ -234,7 +236,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                                     scope.launch {
                                         try {
                                             val prompt = "Фотореалистичное короткое видео. Вымышленная совершеннолетняя девушка. Внешность строго соответствует: ${character?.look}. Сцена и действие: ${message.text}. Сохраняй то же лицо, волосы и телосложение. Обычная человеческая анатомия, никаких неуказанных животных ушей или фантазийных деталей."
-                                            val file = generateLocalStudioVideo(context, prompt, apiKey, videoModel, 5) { progress -> status = progress }
+                                            val file = generateLocalStudioVideo(context, prompt, videoApiKey) { progress -> status = progress }
                                             val updated = messages.toMutableList()
                                             updated[index] = updated[index].copy(mediaPath = file.absolutePath, mediaType = "video")
                                             messages = updated
