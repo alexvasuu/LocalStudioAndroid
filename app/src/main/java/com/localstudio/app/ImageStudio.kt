@@ -57,8 +57,14 @@ internal suspend fun requestAiHordeImage(
     // Keep free-tier jobs within a conservative 512px long-side budget.
     // Preserve orientation while rounding dimensions down to Horde's 64px grid.
     val scale = minOf(1.0, 512.0 / maxOf(width, height).coerceAtLeast(1))
-    val safeWidth = (((width * scale).toInt() / 64) * 64).coerceIn(256, 512)
-    val safeHeight = (((height * scale).toInt() / 64) * 64).coerceIn(256, 512)
+    // AI Horde expects worker-friendly dimensions; round to the nearest 64px
+    // instead of always rounding down (which badly distorts 16:9 requests).
+    val safeWidth = (((width * scale / 64.0).toInt().let { base ->
+        if ((width * scale / 64.0) - base >= 0.5) base + 1 else base
+    }) * 64).coerceIn(256, 512)
+    val safeHeight = (((height * scale / 64.0).toInt().let { base ->
+        if ((height * scale / 64.0) - base >= 0.5) base + 1 else base
+    }) * 64).coerceIn(256, 512)
     val params = JSONObject()
         .put("width", safeWidth)
         .put("height", safeHeight)
@@ -75,12 +81,23 @@ internal suspend fun requestAiHordeImage(
         .put("r2", true)
         .put("shared", true)
     referenceImage?.takeIf { it.exists() && it.length() > 0 }?.let { reference ->
-        val sourceBitmap = BitmapFactory.decodeFile(reference.absolutePath)
-            ?: throw IllegalStateException("Не удалось открыть референс персонажа.")
+        // Decode a bounded-size copy and send WebP: AI Horde's source_image
+        // transport accepts a URL or base64-encoded WebP for img2img.
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(reference.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw IllegalStateException("Референс персонажа повреждён или имеет неподдерживаемый формат.")
+        }
+        var sample = 1
+        while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > 1024) sample *= 2
+        val sourceBitmap = BitmapFactory.decodeFile(
+            reference.absolutePath,
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: throw IllegalStateException("Не удалось открыть референс персонажа.")
         val encoded = try {
             val output = java.io.ByteArrayOutputStream()
-            if (!sourceBitmap.compress(Bitmap.CompressFormat.JPEG, 92, output)) {
-                throw IllegalStateException("Не удалось подготовить референс персонажа.")
+            if (!sourceBitmap.compress(Bitmap.CompressFormat.WEBP, 88, output)) {
+                throw IllegalStateException("Не удалось подготовить WebP-референс персонажа.")
             }
             Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
         } finally {
@@ -136,10 +153,19 @@ internal suspend fun requestAiHordeImage(
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (status !in 200..299) throw IllegalStateException("Не удалось проверить очередь AI Horde (HTTP $status).")
             val json = JSONObject(body)
-            completed = json.optBoolean("done", false)
+            // The API exposes both the boolean done flag and finished count.
+            completed = json.optBoolean("done", false) || json.optInt("finished", 0) >= 1
             lastQueuePosition = json.optInt("queue_position", lastQueuePosition)
             if (json.optBoolean("faulted", false)) {
-                throw IllegalStateException("Добровольный сервер не смог выполнить генерацию. Попробуй ещё раз.")
+                val reason = listOf(
+                    json.optString("fault_reason"),
+                    json.optString("message"),
+                    json.optString("processing")
+                ).firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+                throw IllegalStateException(
+                    "AI Horde завершил задание с ошибкой на стороне добровольного сервера." +
+                        if (reason.isNotBlank()) " Причина: ${reason.take(220)}" else " Попробуй ещё раз или выбери другой запрос."
+                )
             }
         } finally {
             check.disconnect()
@@ -186,21 +212,48 @@ internal suspend fun requestAiHordeImage(
         if (contentType.isNotBlank() && !contentType.startsWith("image/")) {
             throw IllegalStateException("AI Horde вернул не изображение (тип $contentType).")
         }
-        val bytes = imageConnection.inputStream.use { it.readBytes() }
-        if (bytes.isEmpty()) throw IllegalStateException("AI Horde вернул пустой файл.")
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            ?: throw IllegalStateException("Полученный файл не удалось декодировать как изображение.")
+        val folder = File(context.filesDir, "gallery").apply { mkdirs() }
+        val output = File(folder, "velora_" + System.currentTimeMillis() + ".jpg")
+        val temporary = File(folder, output.name + ".download")
         try {
-            val folder = File(context.filesDir, "gallery").apply { mkdirs() }
-            val output = File(folder, "velora_" + System.currentTimeMillis() + ".jpg")
-            output.outputStream().use { stream ->
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
-                    throw IllegalStateException("Не удалось сохранить изображение.")
+            imageConnection.inputStream.use { input ->
+                temporary.outputStream().buffered().use { out ->
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 30L * 1024L * 1024L) {
+                            throw IllegalStateException("Изображение AI Horde превышает допустимый размер 30 МБ.")
+                        }
+                        out.write(buffer, 0, count)
+                    }
+                    if (total == 0L) throw IllegalStateException("AI Horde вернул пустой файл.")
                 }
             }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(temporary.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                throw IllegalStateException("AI Horde вернул файл, который Android не распознаёт как изображение.")
+            }
+            val bitmap = BitmapFactory.decodeFile(temporary.absolutePath)
+                ?: throw IllegalStateException("Полученное изображение не удалось декодировать.")
+            try {
+                output.outputStream().use { stream ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
+                        throw IllegalStateException("Не удалось сохранить изображение.")
+                    }
+                }
+            } finally {
+                bitmap.recycle()
+            }
             output
+        } catch (error: Exception) {
+            output.delete()
+            throw error
         } finally {
-            bitmap.recycle()
+            temporary.delete()
         }
     } finally {
         imageConnection.disconnect()
