@@ -12,6 +12,18 @@ async function tg(env, method, body) {
 async function send(env, chat, text, extra = {}) {
   return tg(env, "sendMessage", { chat_id: chat, text, ...extra });
 }
+async function ensureSchema(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS chats (
+    user_id TEXT PRIMARY KEY,
+    character_name TEXT NOT NULL DEFAULT 'Моя девушка',
+    character_age INTEGER NOT NULL DEFAULT 22,
+    character_description TEXT NOT NULL DEFAULT 'Добрая, живая, с чувством юмора; говорит естественно и помнит контекст.',
+    history TEXT NOT NULL DEFAULT '[]',
+    horde_consent INTEGER NOT NULL DEFAULT 0,
+    pending_job TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+}
 async function row(env, id) {
   let x = await env.DB.prepare("SELECT * FROM chats WHERE user_id=?").bind(String(id)).first();
   if (!x) {
@@ -122,7 +134,7 @@ async function handleUpdate(env, u) {
 export default {
   async fetch(request,env) {
     if(request.method!=="POST") return new Response("Velora private bot is running",{status:200});
-    const update=await request.json(); await handleUpdate(env,update); return new Response("ok");
+    await ensureSchema(env); const update=await request.json(); await handleUpdate(env,update); return new Response("ok");
   },
-  async scheduled(_event,env,ctx) { ctx.waitUntil(pollJobs(env)); }
+  async scheduled(_event,env,ctx) { ctx.waitUntil((async()=>{ await ensureSchema(env); await pollJobs(env); })()); }
 };
