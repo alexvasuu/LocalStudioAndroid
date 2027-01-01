@@ -94,9 +94,6 @@ internal suspend fun generateLocalStudioVideo(
 
         withContext(Dispatchers.Main) { onProgress("Задание принято. Жду завершения генерации…") }
         val statusUrl = URL("$POLLINATIONS_BASE/v1/jobs/$jobId")
-        var completed = false
-        var failedMessage: String? = null
-
         // Jobs are asynchronous; poll every five seconds for up to 30 minutes.
         var completed = false
         var failedMessage: String? = null
