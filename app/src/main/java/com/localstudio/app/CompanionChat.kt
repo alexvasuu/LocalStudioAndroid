@@ -96,34 +96,8 @@ private suspend fun askCompanion(
     } finally { connection.disconnect() }
 }
 
-private suspend fun makeCompanionPhoto(context: Context, prompt: String): File = withContext(Dispatchers.IO) {
-    val encoded = URLEncoder.encode(prompt, "UTF-8").replace("+", "%20")
-    // Use the documented Classic free image endpoint; do not route this through paid Gen API.
-    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=768&height=768&nologo=true")
-    val connection = (endpoint.openConnection() as HttpURLConnection).apply {
-        connectTimeout = 30000
-        readTimeout = 180000
-        setRequestProperty("Accept", "image/*")
-        setRequestProperty("User-Agent", "LocalStudioAndroid/0.8")
-        instanceFollowRedirects = true
-    }
-    try {
-        val status = connection.responseCode
-        if (status !in 200..299) {
-            val detail = try { (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(300) } } catch (_: Exception) { "" }
-            throw IllegalStateException("Pollinations Classic HTTP $status: ${detail.ifBlank { "проверь доступность бесплатного endpoint и лимит запросов" }}")
-        }
-        val contentType = connection.contentType.orEmpty().substringBefore(";").trim().lowercase()
-        if (!contentType.startsWith("image/")) throw IllegalStateException("Ожидалось изображение, сервер вернул $contentType (HTTP $status).")
-        val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
-            ?: throw IllegalStateException("Сервис вернул повреждённое или неподдерживаемое изображение.")
-        val folder = File(context.filesDir, "gallery").apply { mkdirs() }
-        val file = File(folder, "companion_${System.currentTimeMillis()}.jpg")
-        file.outputStream().use { if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it)) throw IllegalStateException("Не удалось сохранить фото.") }
-        bitmap.recycle()
-        file
-    } finally { connection.disconnect() }
-}
+private suspend fun makeCompanionPhoto(context: Context, prompt: String): File =
+    requestLocalStudioImage(context, prompt, 768, 768)
 
 @Composable
 internal fun CompanionChatScreen(context: Context, characters: List<Character>, onGenerated: () -> Unit) {
