@@ -136,23 +136,25 @@ private fun StudioApp(
                     Text("1.1.0", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = Accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 }
             }
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(titles[tab], color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text(
-                        listOf(
-                            "Общайся, создавай истории и развивай отношения с персонажами.",
-                            "Превращай идеи и образы персонажей в изображения.",
-                            "Твои герои, их внешность, характер и личные истории.",
-                            "Все созданные изображения и видео в одном месте.",
-                            "Создавай короткие видео из текстовых сцен.",
-                            "Приватность, хранение и параметры Velora."
-                        )[tab],
-                        color = Muted, style = MaterialTheme.typography.bodySmall
-                    )
-                    if (tab == 0 || tab == 2) {
-                        Surface(color = Accent.copy(alpha = .13f), shape = RoundedCornerShape(50)) {
-                            Text(characters.size.toString() + " персонажей · 18+", Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = Accent, style = MaterialTheme.typography.labelSmall)
+            if (tab != 0) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(titles[tab], color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            listOf(
+                                "Общайся, создавай истории и развивай отношения с персонажами.",
+                                "Превращай идеи и образы персонажей в изображения.",
+                                "Твои герои, их внешность, характер и личные истории.",
+                                "Все созданные изображения и видео в одном месте.",
+                                "Создавай короткие видео из текстовых сцен.",
+                                "Приватность, хранение и параметры Velora."
+                            )[tab],
+                            color = Muted, style = MaterialTheme.typography.bodySmall
+                        )
+                        if (tab == 2) {
+                            Surface(color = Accent.copy(alpha = .13f), shape = RoundedCornerShape(50)) {
+                                Text(characters.size.toString() + " персонажей · 18+", Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = Accent, style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                 }
