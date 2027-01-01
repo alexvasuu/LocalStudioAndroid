@@ -52,6 +52,12 @@ class VerolaBotService : Service() {
             val me = telegram(token, "GET", "getMe", null).getJSONObject("result")
             val botName = me.optString("username", "bot")
             telegram(token, "POST", "deleteWebhook", JSONObject().put("drop_pending_updates", false))
+            val webAppUrl = prefs.getString("verola_webapp_url", "").orEmpty().trim()
+            if (webAppUrl.startsWith("https://")) {
+                telegram(token, "POST", "setChatMenuButton", JSONObject()
+                    .put("menu_button", JSONObject().put("type", "web_app").put("text", "Открыть Verola")
+                        .put("web_app", JSONObject().put("url", webAppUrl))))
+            }
             prefs.edit().putBoolean("verola_running", true).apply()
             notifyStatus("@$botName подключена · жду сообщения")
             var offset = prefs.getLong("verola_update_offset", 0L)
@@ -71,11 +77,18 @@ class VerolaBotService : Service() {
                             send(token, chatId, "Этот бот закрытый. Доступ разрешён только владельцу.")
                             continue
                         }
-                        val incoming = msg.optString("text", "").trim()
+                        val webData = msg.optJSONObject("web_app_data")?.optString("data", "").orEmpty()
+                        val incoming = if (webData.isNotBlank()) {
+                            try { JSONObject(webData).optString("text", "").trim() } catch (_: Exception) { webData.trim() }
+                        } else msg.optString("text", "").trim()
                         val reply = when {
                             incoming.isBlank() -> "Пока я принимаю текстовые сообщения."
-                            incoming == "/start" || incoming == "/help" ->
+                            incoming == "/start" || incoming == "/help" -> {
+                                val url = prefs.getString("verola_webapp_url", "").orEmpty().trim()
+                                if (url.startsWith("https://")) sendWithWebApp(token, chatId,
+                                    "Привет! Я Verola 💜 Открой приложение кнопкой ниже или напиши мне здесь.", url)
                                 "Привет! Я Verola 💜 Напиши мне сообщение — отвечу через Agnes AI.\nКоманды: /help, /status, /reset."
+                            }
                             incoming == "/status" -> "Я подключена к Telegram. ИИ-ключ " +
                                 (if (prefs.getString("agnes_api_key", "").isNullOrBlank()) "не задан" else "сохранён") + "."
                             incoming == "/reset" -> { prefs.edit().remove("verola_history").apply(); "История диалога очищена." }
@@ -84,7 +97,7 @@ class VerolaBotService : Service() {
                                 "Не удалось получить ответ ИИ: " + (e.message?.take(180) ?: "ошибка сервиса") + ". Проверь ключ Agnes AI."
                             }
                         }
-                        send(token, chatId, reply)
+                        if (incoming != "/start" && incoming != "/help") send(token, chatId, reply)
                         prefs.edit().putLong("verola_update_offset", offset).apply()
                     }
                 } catch (e: InterruptedException) { break }
@@ -124,6 +137,12 @@ class VerolaBotService : Service() {
         return answer
     }
 
+    private fun sendWithWebApp(token: String, chatId: Long, text: String, url: String) {
+        telegram(token, "POST", "sendMessage", JSONObject().put("chat_id", chatId).put("text", text)
+            .put("reply_markup", JSONObject().put("inline_keyboard", JSONArray().put(
+                JSONArray().put(JSONObject().put("text", "Открыть приложение Verola")
+                    .put("web_app", JSONObject().put("url", url)))))))
+    }
     private fun send(token: String, chatId: Long, text: String) {
         telegram(token, "POST", "sendMessage", JSONObject().put("chat_id", chatId)
             .put("text", if (text.length > 3900) text.take(3900) + "…" else text))
