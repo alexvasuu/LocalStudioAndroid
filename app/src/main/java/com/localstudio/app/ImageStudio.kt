@@ -40,7 +40,8 @@ internal suspend fun requestAiHordeImage(
     allowCommunitySharing: Boolean = false,
     referenceImage: File? = null,
     apiKey: String = context.getSharedPreferences("local_studio", Context.MODE_PRIVATE).getString("aihorde_api_key", "").orEmpty(),
-    allowNsfw: Boolean = false
+    allowNsfw: Boolean = false,
+    negativePrompt: String = ""
 ): File = withContext(Dispatchers.IO) {
     require(allowCommunitySharing) {
         "Сначала разреши отправку запроса в общедоступную сеть AI Horde. Там работают компьютеры добровольцев; анонимные запросы могут быть общедоступны."
@@ -74,7 +75,7 @@ internal suspend fun requestAiHordeImage(
         .put("cfg_scale", 7.0)
         .put("n", 1)
     val request = JSONObject()
-        .put("prompt", "$prompt ### blurry, low quality, deformed anatomy, extra fingers, watermark, inconsistent face, different person")
+        .put("prompt", "$prompt ### ${listOf(negativePrompt.trim(), "blurry, low quality, deformed anatomy, extra fingers, watermark, inconsistent face, different person").filter { it.isNotBlank() }.joinToString(", ")}")
         .put("params", params)
         .put("allow_downgrade", true)
         .put("nsfw", allowNsfw)
@@ -277,7 +278,7 @@ internal suspend fun requestLocalStudioImage(
     negativePrompt: String = "",
     allowNsfw: Boolean = false
 ): File = requestAiHordeImage(
-    context, prompt, width, height, seed, allowCommunitySharing, referenceImage, apiKey, allowNsfw
+    context, prompt, width, height, seed, allowCommunitySharing, referenceImage, apiKey, allowNsfw, negativePrompt
 )
 
 internal fun localStudioGallery(context: Context): List<File> =
@@ -390,7 +391,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                 SimpleChoice("Количество разных вариантов", "$imageCount фото", listOf("1 фото", "2 фото", "3 фото", "4 фото")) { imageCount = it.substringBefore(" ").toIntOrNull() ?: 4 }
                 SimpleChoice("Освещение", light, listOf("Мягкий студийный свет", "Золотой час", "Неоновый свет", "Дневной свет", "Драматичный свет")) { light = it }
                 OutlinedTextField(negative, { negative = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Негативный запрос") })
-                if (selectedCharacter != null && selectedCharacter.age < 18) {
+                if (selectedCharacter != null && (selectedCharacter.age.toIntOrNull() ?: 0) < 18) {
                     Text("Генерация для персонажа младше 18 лет отключена. Для фотогенерации выбери совершеннолетнего персонажа.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
                 if (selectedCharacter != null) {
@@ -426,7 +427,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                             onGenerated()
                         } finally { running = false }
                     }
-                }, modifier = Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && !running && communitySharingAccepted && hordeApiKey.isNotBlank() && (selectedCharacter == null || selectedCharacter.age >= 18)) {
+                }, modifier = Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && !running && communitySharingAccepted && hordeApiKey.isNotBlank() && (selectedCharacter == null || (selectedCharacter.age.toIntOrNull() ?: 0) >= 18)) {
                     if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Default.AutoAwesome, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
