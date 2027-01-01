@@ -1,0 +1,11 @@
+name = "velora-private-bot"
+main = "src/index.js"
+compatibility_date = "2026-12-15"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "velora-private"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[triggers]
+crons = ["*/1 * * * *"]
