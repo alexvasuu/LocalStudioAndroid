@@ -31,14 +31,20 @@ import java.net.URLEncoder
 import kotlin.random.Random
 
 private val pollinationsRequestMutex = Mutex()
-private var lastPollinationsRequestAt = 0L
+private const val POLLINATIONS_MIN_INTERVAL_MS = 46000L
+private const val POLLINATIONS_LAST_REQUEST_KEY = "pollinations_last_request_at"
 
 internal suspend fun requestLocalStudioImage(context: Context, prompt: String, width: Int, height: Int, seed: Long = System.currentTimeMillis()): File = pollinationsRequestMutex.withLock {
     withContext(Dispatchers.IO) {
-    val elapsed = android.os.SystemClock.elapsedRealtime() - lastPollinationsRequestAt
-    val remaining = 46000L - elapsed
-    if (lastPollinationsRequestAt > 0L && remaining > 0L) delay(remaining)
-    lastPollinationsRequestAt = android.os.SystemClock.elapsedRealtime()
+    // Keep the anonymous per-IP cooldown across app restarts, not just in process memory.
+    val prefs = context.getSharedPreferences("local_studio", Context.MODE_PRIVATE)
+    val now = System.currentTimeMillis()
+    val lastRequestAt = prefs.getLong(POLLINATIONS_LAST_REQUEST_KEY, 0L)
+    val remaining = if (lastRequestAt > 0L) {
+        (POLLINATIONS_MIN_INTERVAL_MS - (now - lastRequestAt)).coerceIn(0L, POLLINATIONS_MIN_INTERVAL_MS)
+    } else 0L
+    if (remaining > 0L) delay(remaining)
+    prefs.edit().putLong(POLLINATIONS_LAST_REQUEST_KEY, System.currentTimeMillis()).apply()
     val encoded = URLEncoder.encode(prompt, "UTF-8").replace("+", "%20")
     // Classic free Pollinations endpoint: one image per ~45 seconds per IP; no API key.
     val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height&seed=$seed&nologo=true")
