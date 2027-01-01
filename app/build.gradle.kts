@@ -10,8 +10,8 @@ android {
         applicationId = "com.localstudio.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "1.0.9"
+        versionCode = 21
+        versionName = "1.1.0"
     }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions {
