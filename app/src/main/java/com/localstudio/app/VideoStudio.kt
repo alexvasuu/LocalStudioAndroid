@@ -31,7 +31,8 @@ internal suspend fun generateLocalStudioVideo(
     prompt: String,
     apiKey: String,
     model: String,
-    duration: Int
+    duration: Int,
+    onProgress: (String) -> Unit = {}
 ): File = withContext(Dispatchers.IO) {
     require(apiKey.isNotBlank()) { "Введи API-ключ Agnes AI." }
     require(prompt.isNotBlank()) { "Опиши сцену для видео." }
@@ -52,54 +53,63 @@ internal suspend fun generateLocalStudioVideo(
         (if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream)
             ?.bufferedReader()?.use { it.readText() }.orEmpty()
 
-    val create = open("https://apihub.agnes-ai.com/v1/videos", "POST")
-    val videoId: String
-    try {
-        create.doOutput = true
-        create.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        val payload = JSONObject()
-            .put("model", "agnes-video-2.5-flash")
-            .put("prompt", prompt.trim())
-            .put("seconds", duration.coerceIn(4, 12).toString())
-            .put("mode", "text")
-            .put("size", "720P")
-            .put("aspect_ratio", "16:9")
-            .put("n", 1)
-        create.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-        val code = create.responseCode
-        val body = responseText(create)
-        if (code !in 200..299) {
-            val detail = try {
-                val json = JSONObject(body)
-                listOf(
-                    json.optString("detail"),
-                    json.optString("message"),
-                    json.optJSONObject("error")?.optString("message").orEmpty(),
-                    json.optString("request_id")
-                ).filter { it.isNotBlank() && it != "null" }.distinct().joinToString(" — ").take(500)
-            } catch (_: Exception) { body.take(500) }
-            throw IllegalStateException(when (code) {
-                401, 403 -> "Agnes AI отклонил API-ключ. Проверь ключ в аккаунте Agnes AI."
-                402 -> "Agnes AI вернул HTTP 402: для этого аккаунта сейчас нет доступной бесплатной квоты и сервис требует баланс/оплату. Velora не будет списывать деньги или переключать платную модель. ${detail}"
-                429 -> "Agnes AI ограничил частоту запросов (HTTP 429). Подожди и попробуй позже. ${detail}"
-                400, 422 -> "Agnes AI отклонил параметры видео: ${detail.ifBlank { "проверь описание и длительность." }}"
-                503 -> "Очередь видеогенерации Agnes AI переполнена (HTTP 503). Попробуй позже."
-                in 500..599 -> "Сервис Agnes AI временно недоступен (HTTP $code). ${detail}"
-                else -> "Ошибка Agnes AI HTTP $code. ${detail}"
-            })
-        }
-        val created = JSONObject(body)
-        videoId = created.optString("video_id").takeIf { it.isNotBlank() && it != "null" }
-            ?: throw IllegalStateException("Agnes AI принял запрос, но не вернул video_id. Ответ: ${body.take(300)}")
-    } finally {
-        create.disconnect()
-    }
+    val payload = JSONObject()
+        .put("model", "agnes-video-2.5-flash")
+        .put("prompt", prompt.trim())
+        .put("seconds", duration.coerceIn(4, 12).toString())
+        .put("mode", "text")
+        .put("size", "720P")
+        .put("aspect_ratio", "16:9")
+        .put("n", 1)
 
+    var videoId = ""
+    var lastUnavailableDetail = ""
+    val createBackoffs = listOf(8_000L, 20_000L, 45_000L)
+    for (createAttempt in 0..createBackoffs.size) {
+        onProgress(if (createAttempt == 0) "Отправляю запрос Agnes AI…" else "Agnes AI перегружен. Повторная попытка $createAttempt из 3 после паузы…")
+        val create = open("https://apihub.agnes-ai.com/v1/videos", "POST")
+        var code = -1
+        var body = ""
+        try {
+            create.doOutput = true
+            create.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            create.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            code = create.responseCode
+            body = responseText(create)
+        } finally { create.disconnect() }
+        if (code in 200..299) {
+            val created = JSONObject(body)
+            videoId = created.optString("video_id").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            if (videoId.isBlank()) throw IllegalStateException("Agnes AI принял запрос, но не вернул video_id. Ответ: ${body.take(300)}")
+            break
+        }
+        val detail = try {
+            val json = JSONObject(body)
+            listOf(json.optString("detail"), json.optString("message"), json.optJSONObject("error")?.optString("message").orEmpty(), json.optString("request_id"))
+                .filter { it.isNotBlank() && it != "null" }.distinct().joinToString(" — ").take(500)
+        } catch (_: Exception) { body.take(500) }
+        if (code == 503 && createAttempt < createBackoffs.size) {
+            lastUnavailableDetail = detail
+            delay(createBackoffs[createAttempt])
+            continue
+        }
+        throw IllegalStateException(when (code) {
+            401, 403 -> "Agnes AI отклонил API-ключ. Проверь ключ в аккаунте Agnes AI."
+            402 -> "Agnes AI вернул HTTP 402: для этого аккаунта сейчас нет доступной бесплатной квоты и сервис требует баланс/оплату. Velora не будет списывать деньги или переключать платную модель. $detail"
+            429 -> "Agnes AI ограничил частоту запросов (HTTP 429). Подожди и попробуй позже. $detail"
+            400, 422 -> "Agnes AI отклонил параметры видео: ${detail.ifBlank { "проверь описание и длительность." }}"
+            503 -> "Agnes AI остаётся перегружен после трёх повторных попыток. Это ограничение сервера, а не зависание Velora. ${detail.ifBlank { lastUnavailableDetail }}"
+            in 500..599 -> "Сервис Agnes AI временно недоступен (HTTP $code). $detail"
+            else -> "Ошибка Agnes AI HTTP $code. $detail"
+        })
+    }
+    if (videoId.isBlank()) throw IllegalStateException("Agnes AI не создал задание после повторных попыток.")
     var videoUrl = ""
     var failure = ""
     var completed = false
     for (attempt in 0 until 300) {
         delay(2000)
+        if (attempt == 0 || attempt % 10 == 0) onProgress("Задание принято Agnes AI. Проверяю готовность видео… ${attempt / 30} мин")
         val poll = open("https://apihub.agnes-ai.com/agnesapi?video_id=" + Uri.encode(videoId) + "&model_name=agnes-video-2.5-flash")
         try {
             val code = poll.responseCode
@@ -155,6 +165,7 @@ internal suspend fun generateLocalStudioVideo(
         throw IllegalStateException(failure.ifBlank { "Видео не готово за 10 минут. Задание не отправлялось повторно; попробуй позже." })
     }
 
+    onProgress("Видео готово. Скачиваю MP4 на телефон…")
     val download = open(videoUrl)
     val folder = File(context.filesDir, "gallery").apply { mkdirs() }
     val output = File(folder, "velora_video_" + System.currentTimeMillis() + ".mp4")
@@ -248,7 +259,7 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                         result = null
                         scope.launch {
                             try {
-                                val file = generateLocalStudioVideo(context, prompt.trim(), apiKey, model, duration)
+                                val file = generateLocalStudioVideo(context, prompt.trim(), apiKey, model, duration, onProgress = { message -> status = message })
                                 result = file
                                 status = "Видео готово и сохранено в локальную галерею."
                                 onGenerated()
