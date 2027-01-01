@@ -143,11 +143,13 @@ class VerolaBotService : Service() {
     }
 
     private fun sendWithWebApp(token: String, chatId: Long, text: String, url: String) {
-        telegram(token, "POST", "sendMessage", JSONObject().put("chat_id", chatId).put("text", text)
-            .put("reply_markup", JSONObject().put("keyboard", JSONArray().put(
-                JSONArray().put(JSONObject().put("text", "Открыть приложение Verola")
-                    .put("web_app", JSONObject().put("url", url)))))
-                .put("resize_keyboard", true).put("is_persistent", true)))
+        // Inline Web App buttons provide Telegram initData; reply-keyboard Web App buttons do not.
+        val button = JSONObject().put("text", "Открыть Verola")
+            .put("web_app", JSONObject().put("url", url))
+        val row = JSONArray().put(button)
+        val markup = JSONObject().put("inline_keyboard", JSONArray().put(row))
+        telegram(token, "POST", "sendMessage", JSONObject().put("chat_id", chatId)
+            .put("text", text).put("reply_markup", markup))
     }
     private fun send(token: String, chatId: Long, text: String) {
         telegram(token, "POST", "sendMessage", JSONObject().put("chat_id", chatId)
