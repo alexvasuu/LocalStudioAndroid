@@ -112,9 +112,9 @@ private suspend fun makeCompanionPhoto(context: Context, prompt: String, allowCo
 }
 
 @Composable
-internal fun CompanionChatScreen(context: Context, characters: List<Character>, onGenerated: () -> Unit) {
+internal fun CompanionChatScreen(context: Context, characters: List<Character>, onGenerated: () -> Unit, initialCharacterName: String = "") {
     val prefs = remember { context.getSharedPreferences("local_studio", Context.MODE_PRIVATE) }
-    var selected by remember(characters) { mutableStateOf(characters.firstOrNull()?.name.orEmpty()) }
+    var selected by remember(characters, initialCharacterName) { mutableStateOf(initialCharacterName.takeIf { name -> characters.any { it.name == name } } ?: characters.firstOrNull()?.name.orEmpty()) }
     var apiKey by remember { mutableStateOf(prefs.getString("agnes_api_key", "") ?: "") }
     var draft by remember { mutableStateOf("") }
     var autoPhoto by remember { mutableStateOf(false) }
@@ -164,15 +164,40 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                 }
             }
         } else {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                var expanded by remember { mutableStateOf(false) }
-                Box(Modifier.weight(1f)) {
-                    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text(selected, modifier = Modifier.weight(1f)); Text("⌄") }
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        characters.forEach { c -> DropdownMenuItem(text = { Text(c.name) }, onClick = { selected = c.name; expanded = false } ) }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val avatar by produceState<android.graphics.Bitmap?>(initialValue = null, character?.referenceImagePath) {
+                        val path = character?.referenceImagePath.orEmpty()
+                        value = if (path.isNotBlank()) withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) } else null
+                    }
+                    if (avatar != null) {
+                        Image(avatar!!.asImageBitmap(), contentDescription = "Портрет персонажа", modifier = Modifier.size(52.dp))
+                    } else {
+                        Box(Modifier.size(52.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = .14f), RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
+                            Text(character?.name?.take(1)?.uppercase().orEmpty(), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    var expanded by remember { mutableStateOf(false) }
+                    Box(Modifier.weight(1f)) {
+                        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+                                Text(character?.name ?: selected, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text("Персональный чат · " + (character?.age ?: "") + " лет", style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text("⌄")
+                        }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            characters.forEach { c -> DropdownMenuItem(text = { Text(c.name) }, onClick = { selected = c.name; expanded = false }) }
+                        }
+                    }
+                    IconButton(onClick = { messages = emptyList(); persist(emptyList()) }, enabled = messages.isNotEmpty()) {
+                        Text("×", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.titleLarge)
                     }
                 }
-                TextButton(onClick = { messages = emptyList(); persist(emptyList()) }, enabled = messages.isNotEmpty()) { Text("Очистить") }
             }
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
