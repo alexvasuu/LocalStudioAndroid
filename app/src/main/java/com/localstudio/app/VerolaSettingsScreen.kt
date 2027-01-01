@@ -25,11 +25,13 @@ internal fun VerolaSettingsScreen(context: Context) {
     val prefs = remember { context.getSharedPreferences("local_studio", Context.MODE_PRIVATE) }
     var token by remember { mutableStateOf(prefs.getString("verola_telegram_token", "").orEmpty()) }
     var owner by remember { mutableStateOf(prefs.getString("verola_owner_id", "").orEmpty()) }
+    var webAppUrl by remember { mutableStateOf(prefs.getString("verola_webapp_url", "").orEmpty()) }
     var running by remember { mutableStateOf(prefs.getBoolean("verola_running", false)) }
     var status by remember { mutableStateOf("Токен и Telegram ID сохраняются только на этом телефоне.") }
     val startBot = {
         prefs.edit().putString("verola_telegram_token", token.trim())
-            .putString("verola_owner_id", owner.trim()).apply()
+            .putString("verola_owner_id", owner.trim())
+            .putString("verola_webapp_url", webAppUrl.trim()).apply()
         ContextCompat.startForegroundService(context, Intent(context, VerolaBotService::class.java))
         prefs.edit().putBoolean("verola_running", true).apply()
         running = true
@@ -42,11 +44,13 @@ internal fun VerolaSettingsScreen(context: Context) {
         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF211A2D)), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Verola · Telegram-бот", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                Text("Бот работает прямо с телефона через Telegram Long Polling. Публичный сервер и webhook не нужны. Он отвечает, пока включена служба.", color = Color(0xFFB8ADC5))
+                Text("Бот работает прямо с телефона через Telegram Long Polling. Для Mini App нужен опубликованный HTTPS-адрес; запросы из окна будут передаваться боту, а ответы приходить в чат Telegram.", color = Color(0xFFB8ADC5))
                 OutlinedTextField(token, { token = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("Токен от BotFather") }, visualTransformation = PasswordVisualTransformation())
                 OutlinedTextField(owner, { owner = it.filter(Char::isDigit) }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("Твой Telegram ID (цифры)") })
+                OutlinedTextField(webAppUrl, { webAppUrl = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("HTTPS-адрес Mini App (когда будет опубликован)") })
                 Text("Для ответов ИИ используется ключ Agnes AI, уже сохранённый в настройках Velora.", color = Color(0xFFB8ADC5), style = MaterialTheme.typography.bodySmall)
                 Text(status, color = Color(0xFFD49AFF), style = MaterialTheme.typography.bodySmall)
                 if (!running) Button(onClick = {
