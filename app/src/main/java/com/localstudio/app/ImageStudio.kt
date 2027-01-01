@@ -22,13 +22,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import kotlin.random.Random
 
-internal suspend fun requestLocalStudioImage(context: Context, prompt: String, width: Int, height: Int, seed: Long = System.currentTimeMillis()): File = withContext(Dispatchers.IO) {
+private val pollinationsRequestMutex = Mutex()
+private var lastPollinationsRequestAt = 0L
+
+internal suspend fun requestLocalStudioImage(context: Context, prompt: String, width: Int, height: Int, seed: Long = System.currentTimeMillis()): File = pollinationsRequestMutex.withLock {
+    withContext(Dispatchers.IO) {
+    val elapsed = android.os.SystemClock.elapsedRealtime() - lastPollinationsRequestAt
+    val remaining = 46000L - elapsed
+    if (lastPollinationsRequestAt > 0L && remaining > 0L) delay(remaining)
+    lastPollinationsRequestAt = android.os.SystemClock.elapsedRealtime()
     val encoded = URLEncoder.encode(prompt, "UTF-8").replace("+", "%20")
     // Classic free Pollinations endpoint: one image per ~45 seconds per IP; no API key.
     val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height&seed=$seed&nologo=true")
@@ -71,6 +81,7 @@ internal suspend fun requestLocalStudioImage(context: Context, prompt: String, w
         bitmap.recycle()
         output
     } finally { connection.disconnect() }
+    }
 }
 
 internal fun localStudioGallery(context: Context): List<File> =
@@ -145,11 +156,8 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                         try {
                             val generated = mutableListOf<Bitmap>()
                             repeat(imageCount) { index ->
-                                if (index > 0) {
-                                    status = "Бесплатный сервис ограничивает частоту запросов. Следующее фото через 46 секунд…"
-                                    delay(46000)
-                                }
-                                status = "Генерирую фото ${index + 1} из $imageCount…"
+                                status = if (index == 0) "Генерирую фото 1 из $imageCount…" else "Соблюдаю бесплатный интервал сервиса перед фото ${index + 1} из $imageCount…"
+
                                 val variationPrompt = "$fullPrompt\nВАРИАНТ КАДРА ${index + 1}: сохрани все черты персонажа и требования сцены, измени только естественный ракурс камеры, небольшую вариацию позы и момент съёмки. Не меняй внешность, одежду или место."
                                 val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000))
                                 val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
