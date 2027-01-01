@@ -13,7 +13,7 @@
 ## Развёртывание без API-токена GitHub Actions
 1. В Cloudflare открой **Workers & Pages → Create application → Connect to Git**.
 2. Подключи GitHub и выбери репозиторий `alexvasuu/LocalStudioAndroid`, ветку `telegram-private-bot`.
-3. Укажи Root directory: `telegram-bot`; Build command: `npm install`; Deploy command оставь `npx wrangler deploy`. Cloudflare Workers Builds может автоматически создать собственный токен развёртывания — вручную создавать API Token не нужно.
+3. Укажи Root directory: `telegram-bot`; Build command: `npm install`; Deploy command: `npx wrangler deploy`. **Не добавляй `cd telegram-bot &&` к этим командам.** Если в логе появляется `/bin/sh: cd: can't cd to telegram-bot`, это означает, что Cloudflare уже выполняет команды внутри `telegram-bot`: просто убери `cd telegram-bot &&` из обоих полей. Cloudflare Workers Builds может автоматически создать собственный токен развёртывания — вручную создавать API Token не нужно.
 4. После первого развёртывания открой Worker **verola-bot → Settings → Variables and Secrets** и добавь секреты:
    - `TELEGRAM_BOT_TOKEN` — токен от @BotFather;
    - `OWNER_TELEGRAM_ID` — твой числовой Telegram ID;
