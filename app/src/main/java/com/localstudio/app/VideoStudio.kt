@@ -45,7 +45,7 @@ internal suspend fun generateLocalStudioVideo(
             instanceFollowRedirects = true
             setRequestProperty("Authorization", "Bearer $apiKey")
             setRequestProperty("Accept", "application/json,video/mp4,video/*;q=0.9,application/octet-stream;q=0.8")
-            setRequestProperty("User-Agent", "VeloraAndroid/1.0.3")
+            setRequestProperty("User-Agent", "VeloraAndroid/1.0.9")
         }
 
     var connection = open("https://apihub.agnes-ai.com/v1/videos", "POST")
@@ -67,15 +67,20 @@ internal suspend fun generateLocalStudioVideo(
         if (status !in 200..299) {
             val detail = try {
                 val json = JSONObject(body)
-                json.optString("detail").ifBlank { json.optString("message") }
-            } catch (_: Exception) { "" }
+                listOf(
+                    json.optString("detail"),
+                    json.optString("message"),
+                    json.optJSONObject("error")?.optString("message").orEmpty(),
+                    json.optString("request_id")
+                ).filter { it.isNotBlank() && it != "null" }.distinct().joinToString(" — ").take(500)
+            } catch (_: Exception) { body.take(500) }
             throw IllegalStateException(when (status) {
                 401, 403 -> "Agnes AI отклонил ключ. Проверь бесплатный API-ключ."
                 402 -> "Agnes AI требует баланс или платный доступ (HTTP 402). Несмотря на временную акцию, этот аккаунт сейчас не получил бесплатную генерацию. Ничего не покупай: Velora остановила запрос."
                 429 -> "Agnes AI ограничил частоту запросов (HTTP 429). Подожди и попробуй позже."
                 400, 422 -> "Agnes AI отклонил параметры видео: " + detail.ifBlank { "проверь описание и длительность." }
                 503 -> "Очередь видеогенерации Agnes AI переполнена (HTTP 503). Попробуй позже."
-                in 500..599 -> "Сервис Agnes AI временно недоступен (HTTP $status)."
+                in 500..599 -> "Сервис Agnes AI временно недоступен (HTTP $status)." + if (detail.isNotBlank()) " $detail" else ""
                 else -> "Ошибка Agnes AI HTTP $status."
             })
         }
@@ -98,10 +103,15 @@ internal suspend fun generateLocalStudioVideo(
                     delay(5000)
                     continue
                 }
-                val detail = try { JSONObject(pollBody).optString("message") } catch (_: Exception) { "" }
+                val detail = try {
+                    val error = JSONObject(pollBody)
+                    listOf(error.optString("message"), error.optString("detail"), error.optString("request_id"))
+                        .filter { it.isNotBlank() && it != "null" }.distinct().joinToString(" — ").take(400)
+                } catch (_: Exception) { pollBody.take(400) }
                 throw IllegalStateException(when (pollStatus) {
                     401, 403 -> "Agnes AI отклонил ключ при проверке видео."
                     402 -> "Agnes AI требует баланс или платный доступ даже для проверки задания. Ничего не покупай."
+                    in 500..599 -> "Сбой сервера при проверке видео Agnes AI (HTTP $pollStatus)." + if (detail.isNotBlank()) " $detail" else ""
                     else -> "Не удалось проверить статус видео Agnes AI (HTTP $pollStatus)." + if (detail.isNotBlank()) " $detail" else ""
                 })
             }
