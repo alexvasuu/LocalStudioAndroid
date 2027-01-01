@@ -1,48 +1,49 @@
 <!doctype html>
-<html lang="ru">
-<head>
+<html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta name="theme-color" content="#17121f"><meta name="description" content="Verola — Telegram Mini App"><title>Verola</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<meta name="theme-color" content="#17121f"><title>Verola</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{color-scheme:dark;--bg:#17121f;--panel:#241b30;--purple:#b77aff;--muted:#b9adc6;--line:#443451}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#fff;font:16px system-ui,-apple-system,sans-serif;min-height:100vh}
-main{max-width:680px;margin:auto;padding:22px 18px 26px;display:flex;flex-direction:column;min-height:100vh}
-header{display:flex;align-items:center;gap:13px;margin:6px 0 24px}.logo{width:48px;height:48px;border-radius:17px;background:linear-gradient(145deg,#d4a0ff,#7042a2);display:grid;place-items:center;font-size:25px;box-shadow:0 8px 24px #9a55bb40}
-h1{font-size:23px;margin:0}header p{margin:2px 0 0;color:var(--muted);font-size:13px}
-.welcome{background:linear-gradient(145deg,#30223d,#211a2c);border:1px solid var(--line);border-radius:22px;padding:19px;margin-bottom:16px}
-.welcome h2{margin:0 0 7px;font-size:18px}.welcome p{margin:0;color:var(--muted);line-height:1.5;font-size:14px}
-.chat{flex:1;min-height:150px;display:flex;flex-direction:column;gap:10px;padding:4px 0 18px}
-.hint{color:var(--muted);text-align:center;font-size:13px;margin:auto 10px}
-.bubble{align-self:flex-end;background:#68418a;border-radius:18px 18px 5px 18px;padding:12px 15px;max-width:88%;line-height:1.4;overflow-wrap:anywhere}
-.composer{position:sticky;bottom:0;background:var(--bg);padding:12px 0 calc(10px + env(safe-area-inset-bottom));display:flex;gap:9px}
-textarea{flex:1;resize:none;min-height:50px;max-height:140px;border:1px solid var(--line);border-radius:17px;background:var(--panel);color:#fff;padding:14px;font:inherit;outline:none}
-button{border:0;border-radius:16px;background:var(--purple);color:#1b1024;font-weight:700;padding:0 18px;font-size:15px}
-button:disabled{opacity:.45}.note{text-align:center;color:#8f829b;font-size:11px;padding-bottom:8px}
-#status{font-size:12px;color:#d6b8f5;min-height:18px;text-align:center}
-</style></head>
-<body><main>
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#fff;font:16px system-ui,sans-serif;min-height:100vh}
+main{max-width:680px;margin:auto;padding:18px 16px 22px;display:flex;flex-direction:column;min-height:100vh}
+header{display:flex;align-items:center;gap:13px;margin:4px 0 16px}.logo{width:46px;height:46px;border-radius:16px;background:linear-gradient(145deg,#d4a0ff,#7042a2);display:grid;place-items:center;font-size:25px}
+h1{font-size:22px;margin:0}header p{margin:2px 0 0;color:var(--muted);font-size:13px}
+.welcome{background:linear-gradient(145deg,#30223d,#211a2c);border:1px solid var(--line);border-radius:20px;padding:15px;margin-bottom:12px}
+.welcome h2{margin:0 0 5px;font-size:17px}.welcome p{margin:0;color:var(--muted);line-height:1.45;font-size:13px}
+.chat{flex:1;min-height:180px;display:flex;flex-direction:column;gap:10px;padding:5px 0 16px;overflow-y:auto}
+.hint{color:var(--muted);text-align:center;font-size:13px;margin:auto 10px;line-height:1.5}
+.bubble{white-space:pre-wrap;overflow-wrap:anywhere;border-radius:18px;padding:11px 14px;max-width:88%;line-height:1.45}
+.user{align-self:flex-end;background:#68418a;border-radius:18px 18px 5px 18px}
+.assistant{align-self:flex-start;background:var(--panel);border:1px solid var(--line);border-radius:18px 18px 18px 5px}
+.composer{position:sticky;bottom:0;background:var(--bg);padding:10px 0 calc(8px + env(safe-area-inset-bottom));display:flex;gap:8px;align-items:flex-end}
+textarea{flex:1;resize:none;min-height:48px;max-height:130px;border:1px solid var(--line);border-radius:16px;background:var(--panel);color:#fff;padding:13px;font:inherit;outline:none}
+button{border:0;border-radius:15px;background:var(--purple);color:#1b1024;font-weight:700;padding:0 16px;height:48px;font-size:14px}
+button:disabled{opacity:.45}.note{text-align:center;color:#8f829b;font-size:11px;padding-bottom:5px}
+#status{font-size:12px;color:#d6b8f5;min-height:19px;text-align:center}
+</style></head><body><main>
 <header><div class="logo">✦</div><div><h1>Verola</h1><p>Твой личный AI-собеседник</p></div></header>
-<section class="welcome"><h2>Привет 💜</h2><p>Напиши, о чём хочешь поговорить. Я передам сообщение боту, а ответ Verola придёт в этот Telegram-чат.</p></section>
-<section class="chat" id="chat"><div class="hint" id="hint">Твои отправленные сообщения появятся здесь.<br>Ответы пока отображаются в чате Telegram.</div></section>
-<div id="status"></div>
-<div class="composer"><textarea id="message" rows="1" maxlength="3500" placeholder="Напиши Verola…"></textarea><button id="send">Отправить</button></div>
-<div class="note">Сообщения отправляются только твоему боту в Telegram.</div>
-</main>
+<section class="welcome"><h2>Привет 💜</h2><p>Теперь можно переписываться прямо здесь. Ответы Verola будут появляться в этом окне, а история сохранится на этом устройстве.</p></section>
+<section class="chat" id="chat"><div class="hint" id="hint">Напиши первое сообщение — Verola ответит прямо здесь. 💜</div></section>
+<div id="status"></div><div class="composer"><textarea id="message" rows="1" maxlength="3500" placeholder="Напиши Verola…"></textarea><button id="send">Отправить</button></div>
+<div class="note">Личный чат • история хранится на этом устройстве</div></main>
 <script>
 (function(){
- const tg=window.Telegram&&window.Telegram.WebApp;
+ const tg=window.Telegram&&window.Telegram.WebApp,API_BASE="https://verola-miniapp-api.onrender.com",KEY="verola_miniapp_history_v1";
  if(tg){tg.ready();tg.expand();if(tg.setHeaderColor)tg.setHeaderColor('#17121f');}
  const input=document.getElementById('message'),send=document.getElementById('send'),chat=document.getElementById('chat'),status=document.getElementById('status');
- function submit(){
-  const value=input.value.trim();if(!value||!tg||!tg.sendData)return;
-  try{tg.sendData(JSON.stringify({text:value}));const hint=document.getElementById('hint');if(hint)hint.remove();
-   const b=document.createElement('div');b.className='bubble';b.textContent=value;chat.appendChild(b);
-   input.value='';status.textContent='Отправлено ✓ Ответ придёт в чат Telegram.';send.disabled=true;
-   setTimeout(()=>{send.disabled=false;status.textContent='';},1600);
-  }catch(e){status.textContent='Не удалось отправить. Открой Verola через кнопку в чате бота.';}
+ let history=[];try{history=JSON.parse(localStorage.getItem(KEY)||"[]").filter(m=>m&&["user","assistant"].includes(m.role)&&typeof m.content==="string").slice(-40);}catch{}
+ function save(){try{localStorage.setItem(KEY,JSON.stringify(history.slice(-40)));}catch{}}
+ function bubble(role,text){const hint=document.getElementById('hint');if(hint)hint.remove();const b=document.createElement('div');b.className='bubble '+(role==='user'?'user':'assistant');b.textContent=text;chat.appendChild(b);chat.scrollTop=chat.scrollHeight;return b;}
+ history.forEach(m=>bubble(m.role,m.content));
+ async function submit(){
+  const value=input.value.trim();if(!value||send.disabled)return;
+  if(!tg||!tg.initData){status.textContent='Открой Mini App через кнопку в Telegram-боте.';return;}
+  history.push({role:'user',content:value});bubble('user',value);save();input.value='';send.disabled=true;status.textContent='Verola печатает…';const pending=bubble('assistant','…');
+  try{const response=await fetch(API_BASE+'/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:tg.initData,messages:history.slice(-16)})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Не удалось получить ответ.');pending.textContent=data.reply;history.push({role:'assistant',content:data.reply});save();status.textContent='';}
+  catch(e){pending.remove();status.textContent=e.message||'Ошибка соединения. Попробуй ещё раз.';}
+  finally{send.disabled=false;chat.scrollTop=chat.scrollHeight;input.focus();}
  }
  send.addEventListener('click',submit);input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submit();}});
- if(!tg){status.textContent='Открой эту страницу из Telegram через кнопку бота.';}
+ if(!tg)status.textContent='Открой эту страницу из Telegram через кнопку бота.';
 })();
 </script></body></html>
