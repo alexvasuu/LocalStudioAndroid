@@ -211,7 +211,7 @@ internal fun localStudioGallery(context: Context): List<File> =
     File(context.filesDir, "gallery").listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("jpg", "jpeg", "png", "webp", "mp4") }?.sortedByDescending { it.lastModified() } ?: emptyList()
 
 @Composable
-internal fun ImageStudioScreen(context: Context, characters: List<Character>, initialPrompt: String, onSavePrompt: (String) -> Unit, onGenerated: () -> Unit) {
+internal fun ImageStudioScreen(context: Context, characters: List<Character>, initialPrompt: String, onSavePrompt: (String) -> Unit, onGenerated: () -> Unit, onCharacterUpdated: (Character) -> Unit) {
     val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf(initialPrompt) }
     val prefs = remember { context.getSharedPreferences("local_studio", Context.MODE_PRIVATE) }
@@ -274,7 +274,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                 SimpleChoice("Освещение", light, listOf("Мягкий студийный свет", "Золотой час", "Неоновый свет", "Дневной свет", "Драматичный свет")) { light = it }
                 OutlinedTextField(negative, { negative = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Негативный запрос") })
                 if (selectedCharacter != null) {
-                    Text("Выбран персонаж: ${selectedCharacter.name}. Для сохранения лица используется сохранённый референс персонажа в режиме img2img. Это повышает сходство, но не гарантирует пиксельную идентичность.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    Text(if (selectedCharacter.referenceImagePath.isBlank()) "Для нового персонажа сначала создастся портрет, который сохранится как референс для следующих кадров." else "Для сохранения внешности используется референс персонажа в режиме img2img. Это повышает сходство, но не гарантирует пиксельную идентичность.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 }
                 Button(onClick = {
                     running = true
@@ -286,11 +286,15 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                             repeat(imageCount) { index ->
                                 status = "Отправляю фото ${index + 1} из $imageCount в очередь AI Horde…"
                                 val reference = selectedCharacter?.referenceImagePath?.takeIf { it.isNotBlank() }?.let { File(it).takeIf(File::exists) }
-                                if (selectedCharacter != null && reference == null) {
-                                    throw IllegalStateException("У персонажа нет сохранённого референс-портрета. Сначала создай и сохрани его во вкладке «Персонажи» — без исходного фото сеть не может сохранить её лицо.")
+                                val variationPrompt = if (reference == null && selectedCharacter != null) {
+                                    "$fullPrompt\nСОЗДАЙ ПЕРВЫЙ ЧЁТКИЙ ПОРТРЕТ ПЕРСОНАЖА: лицо крупным планом, фронтальный ракурс, нейтральный фон, естественный свет. Это станет референсом для следующих изображений."
+                                } else {
+                                    "$fullPrompt\nВАРИАНТ КАДРА ${index + 1}: сохрани лицо и все черты персонажа по референсу; меняй только ракурс камеры, небольшую вариацию позы и момент съёмки. Не меняй внешность, одежду или место."
                                 }
-                                val variationPrompt = "$fullPrompt\nВАРИАНТ КАДРА ${index + 1}: сохрани лицо и все черты персонажа по референсному портрету; меняй только ракурс камеры, небольшую вариацию позы и момент съёмки. Не меняй внешность, одежду или место."
                                 val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted, referenceImage = reference, apiKey = hordeApiKey)
+                                if (index == 0 && selectedCharacter != null && reference == null) {
+                                    onCharacterUpdated(selectedCharacter.copy(referenceImagePath = file.absolutePath))
+                                }
                                 val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
                                 if (bitmap != null) generated.add(bitmap)
                                 previews = generated.toList()
