@@ -200,6 +200,12 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                     }
                 }
             }
+            TextButton(onClick = { showChatSettings = !showChatSettings }, modifier = Modifier.fillMaxWidth()) {
+                Text((if (showChatSettings) "Скрыть настройки" else "Настройки чата · ") +
+                    (if (autoPhoto) "фото включены" else "фото выключены") +
+                    (if (apiKey.isBlank()) " · нужен ключ Agnes" else ""))
+            }
+            if (showChatSettings) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 shape = RoundedCornerShape(16.dp)
@@ -233,12 +239,6 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                     }
                 }
             }
-            TextButton(onClick = { showChatSettings = !showChatSettings }, modifier = Modifier.fillMaxWidth()) {
-                Text((if (showChatSettings) "Скрыть настройки" else "Настройки чата · ") +
-                    (if (autoPhoto) "фото включены" else "фото выключены") +
-                    (if (apiKey.isBlank()) " · нужен ключ Agnes" else ""))
-            }
-            if (showChatSettings) {
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it.trim(); prefs.edit().putString("agnes_api_key", it.trim()).apply() },
@@ -269,6 +269,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                         Text("Очередь добровольцев может ждать; задания могут быть общедоступны.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                     }
                 }
+            }
             }
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
