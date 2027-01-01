@@ -31,7 +31,7 @@ import java.net.URL
 import org.json.JSONObject
 import kotlin.random.Random
 
-internal suspend fun requestLocalStudioImage(
+internal suspend fun requestAiHordeImage(
     context: Context,
     prompt: String,
     width: Int,
@@ -207,6 +207,139 @@ internal suspend fun requestLocalStudioImage(
     }
 }
 
+
+internal suspend fun requestComfyUiImage(
+    context: Context,
+    prompt: String,
+    width: Int,
+    height: Int,
+    seed: Long,
+    serverUrl: String,
+    checkpoint: String,
+    negativePrompt: String
+): File = withContext(Dispatchers.IO) {
+    val base = serverUrl.trim().trimEnd('/')
+    require(base.startsWith("http://") || base.startsWith("https://")) {
+        "Укажи адрес ComfyUI, например http://192.168.1.10:8188"
+    }
+    require(checkpoint.isNotBlank()) { "Укажи имя установленной SD-модели (checkpoint) в ComfyUI." }
+    fun request(path: String, method: String = "GET", body: String? = null): Pair<Int, String> {
+        val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 30000
+            requestMethod = method
+            setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+        }
+        try {
+            if (body != null) conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val response = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            return code to response
+        } finally { conn.disconnect() }
+    }
+    val clientId = java.util.UUID.randomUUID().toString()
+    val workflow = JSONObject()
+        .put("1", JSONObject().put("class_type", "CheckpointLoaderSimple").put("inputs", JSONObject().put("ckpt_name", checkpoint.trim())))
+        .put("2", JSONObject().put("class_type", "CLIPTextEncode").put("inputs", JSONObject().put("text", prompt).put("clip", org.json.JSONArray().put("1").put(1))))
+        .put("3", JSONObject().put("class_type", "CLIPTextEncode").put("inputs", JSONObject().put("text", negativePrompt).put("clip", org.json.JSONArray().put("1").put(1))))
+        .put("4", JSONObject().put("class_type", "EmptyLatentImage").put("inputs", JSONObject().put("width", width.coerceIn(256, 768)).put("height", height.coerceIn(256, 768)).put("batch_size", 1)))
+        .put("5", JSONObject().put("class_type", "KSampler").put("inputs", JSONObject()
+            .put("seed", seed).put("steps", 20).put("cfg", 7.0).put("sampler_name", "euler").put("scheduler", "normal")
+            .put("denoise", 1.0).put("model", org.json.JSONArray().put("1").put(0))
+            .put("positive", org.json.JSONArray().put("2").put(0)).put("negative", org.json.JSONArray().put("3").put(0))
+            .put("latent_image", org.json.JSONArray().put("4").put(0))))
+        .put("6", JSONObject().put("class_type", "VAEDecode").put("inputs", JSONObject().put("samples", org.json.JSONArray().put("5").put(0)).put("vae", org.json.JSONArray().put("1").put(2))))
+        .put("7", JSONObject().put("class_type", "SaveImage").put("inputs", JSONObject().put("filename_prefix", "Velora").put("images", org.json.JSONArray().put("6").put(0))))
+    val (submitCode, submitBody) = request("/prompt", "POST", JSONObject().put("prompt", workflow).put("client_id", clientId).toString())
+    if (submitCode !in 200..299) throw IllegalStateException("ComfyUI не принял задачу (HTTP $submitCode): ${submitBody.take(300)}")
+    val promptId = JSONObject(submitBody).optString("prompt_id")
+    if (promptId.isBlank()) throw IllegalStateException("ComfyUI не вернул prompt_id.")
+    var imageInfo: JSONObject? = null
+    for (attempt in 0 until 180) {
+        kotlinx.coroutines.delay(2000)
+        val (code, body) = request("/history/" + Uri.encode(promptId))
+        if (code !in 200..299) throw IllegalStateException("Ошибка чтения результата ComfyUI (HTTP $code).")
+        val history = JSONObject(body).optJSONObject(promptId)
+        val outputs = history?.optJSONObject("outputs")
+        if (outputs != null) {
+            val keys = outputs.keys()
+            while (keys.hasNext() && imageInfo == null) {
+                val node = outputs.optJSONObject(keys.next()) ?: continue
+                val images = node.optJSONArray("images") ?: continue
+                if (images.length() > 0) imageInfo = images.optJSONObject(0)
+            }
+        }
+        if (imageInfo != null) break
+        val status = history?.optJSONObject("status")
+        if (status?.optBoolean("completed", false) == true) break
+    }
+    val info = imageInfo ?: throw IllegalStateException("ComfyUI не вернул изображение за 6 минут. Проверь workflow и модель.")
+    val filename = info.optString("filename")
+    if (filename.isBlank()) throw IllegalStateException("ComfyUI вернул пустое имя изображения.")
+    val query = "filename=" + Uri.encode(filename) +
+        "&subfolder=" + Uri.encode(info.optString("subfolder")) +
+        "&type=" + Uri.encode(info.optString("type", "output"))
+    val imageConn = (URL("$base/view?$query").openConnection() as HttpURLConnection).apply {
+        connectTimeout = 15000
+        readTimeout = 90000
+        setRequestProperty("Accept", "image/*")
+    }
+    try {
+        val code = imageConn.responseCode
+        if (code !in 200..299) throw IllegalStateException("Не удалось скачать изображение из ComfyUI (HTTP $code).")
+        val bytes = imageConn.inputStream.use { it.readBytes() }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: throw IllegalStateException("ComfyUI вернул файл, который не удалось открыть как изображение.")
+        try {
+            val folder = File(context.filesDir, "gallery").apply { mkdirs() }
+            val output = File(folder, "velora_pc_" + System.currentTimeMillis() + ".jpg")
+            output.outputStream().use { if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it)) throw IllegalStateException("Не удалось сохранить результат ComfyUI.") }
+            output
+        } finally { bitmap.recycle() }
+    } finally { imageConn.disconnect() }
+}
+
+internal suspend fun requestLocalStudioImage(
+    context: Context,
+    prompt: String,
+    width: Int,
+    height: Int,
+    seed: Long = System.currentTimeMillis(),
+    allowCommunitySharing: Boolean = false,
+    referenceImage: File? = null,
+    apiKey: String = context.getSharedPreferences("local_studio", Context.MODE_PRIVATE).getString("aihorde_api_key", "").orEmpty(),
+    providerMode: String = "Авто: ПК → AI Horde",
+    comfyUrl: String = "",
+    comfyCheckpoint: String = "v1-5-pruned-emaonly.safetensors",
+    negativePrompt: String = ""
+): File {
+    var pcFailure: Exception? = null
+    if (providerMode != "Только AI Horde" && comfyUrl.isNotBlank()) {
+        try {
+            return requestComfyUiImage(context, prompt, width, height, seed, comfyUrl, comfyCheckpoint, negativePrompt)
+        } catch (e: Exception) {
+            pcFailure = e
+            if (providerMode == "Только домашний ПК") throw e
+        }
+    } else if (providerMode == "Только домашний ПК") {
+        throw IllegalStateException("Сначала укажи адрес своего ComfyUI на домашнем ПК.")
+    }
+    if (providerMode == "Только домашний ПК") throw (pcFailure ?: IllegalStateException("ComfyUI недоступен."))
+    return try {
+        requestAiHordeImage(context, prompt, width, height, seed, allowCommunitySharing, referenceImage, apiKey)
+    } catch (cloudError: Exception) {
+        if (pcFailure != null) throw IllegalStateException(
+            "Домашний ПК: ${pcFailure.message}. Бесплатная очередь AI Horde: ${cloudError.message}"
+        )
+        throw cloudError
+    }
+}
+
 internal fun localStudioGallery(context: Context): List<File> =
     File(context.filesDir, "gallery").listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("jpg", "jpeg", "png", "webp", "mp4") }?.sortedByDescending { it.lastModified() } ?: emptyList()
 
@@ -216,6 +349,9 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
     var prompt by remember { mutableStateOf(initialPrompt) }
     val prefs = remember { context.getSharedPreferences("local_studio", Context.MODE_PRIVATE) }
     var hordeApiKey by remember { mutableStateOf(prefs.getString("aihorde_api_key", "") ?: "") }
+    var providerMode by remember { mutableStateOf(prefs.getString("image_provider_mode", "Авто: ПК → AI Horde") ?: "Авто: ПК → AI Horde") }
+    var comfyUrl by remember { mutableStateOf(prefs.getString("comfy_url", "") ?: "") }
+    var comfyCheckpoint by remember { mutableStateOf(prefs.getString("comfy_checkpoint", "v1-5-pruned-emaonly.safetensors") ?: "v1-5-pruned-emaonly.safetensors") }
     var style by remember { mutableStateOf("Фотореализм") }
     var light by remember { mutableStateOf("Мягкий студийный свет") }
     var aspect by remember { mutableStateOf("Портрет 3:4") }
@@ -265,6 +401,24 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                 if (characters.isNotEmpty()) {
                     SimpleChoice("Персонаж", chosen, listOf("Без персонажа") + characters.map { it.name }) { chosen = it }
                 }
+                SimpleChoice("Маршрут генерации", providerMode, listOf("Авто: ПК → AI Horde", "Только домашний ПК", "Только AI Horde")) {
+                    providerMode = it
+                    prefs.edit().putString("image_provider_mode", it).apply()
+                }
+                OutlinedTextField(
+                    comfyUrl,
+                    { comfyUrl = it.trim(); prefs.edit().putString("comfy_url", it.trim()).apply() },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Адрес ComfyUI на домашнем ПК") },
+                    placeholder = { Text("http://192.168.1.100:8188") }
+                )
+                OutlinedTextField(
+                    comfyCheckpoint,
+                    { comfyCheckpoint = it; prefs.edit().putString("comfy_checkpoint", it).apply() },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Имя модели в ComfyUI") }
+                )
+                Text("Авто сначала пробует твой ПК через ComfyUI, затем — AI Horde, только если ты отдельно разрешил общую очередь. Для доступа вне домашнего Wi‑Fi понадобится безопасный VPN, не открывай порт ComfyUI всему интернету.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(hordeApiKey, { hordeApiKey = it; prefs.edit().putString("aihorde_api_key", it.trim()).apply() }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Личный API-ключ AI Horde") }, placeholder = { Text("Вставь ключ с aihorde.net") }, visualTransformation = PasswordVisualTransformation())
                 Text("Ключ хранится только в данных приложения на этом телефоне. Ключ Agnes AI сюда не подходит. Получить бесплатный ключ: https://stablehorde.net/register", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(
@@ -312,7 +466,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                                 } else {
                                     "$fullPrompt\nВАРИАНТ КАДРА ${index + 1}: сохрани лицо и все черты персонажа по референсу; меняй только ракурс камеры, небольшую вариацию позы и момент съёмки. Не меняй внешность, одежду или место."
                                 }
-                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted, referenceImage = reference, apiKey = hordeApiKey)
+                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted, referenceImage = reference, apiKey = hordeApiKey, providerMode = providerMode, comfyUrl = comfyUrl, comfyCheckpoint = comfyCheckpoint, negativePrompt = negative)
                                 if (index == 0 && selectedCharacter != null && reference == null) {
                                     onCharacterUpdated(selectedCharacter.copy(referenceImagePath = file.absolutePath))
                                 }
