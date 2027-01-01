@@ -57,7 +57,7 @@ private suspend fun askCompanion(
     }
     messages.put(JSONObject().put("role", "user").put("content", userText))
     val body = JSONObject()
-        .put("model", "agnes-2.5-flash")
+        .put("model", "agnes-3.0-flash")
         .put("messages", messages)
         .put("temperature", 0.8)
         .put("presence_penalty", 0.15)
@@ -115,7 +115,7 @@ private suspend fun makeCompanionPhoto(context: Context, prompt: String, allowCo
 internal fun CompanionChatScreen(context: Context, characters: List<Character>, onGenerated: () -> Unit) {
     val prefs = remember { context.getSharedPreferences("local_studio", Context.MODE_PRIVATE) }
     var selected by remember(characters) { mutableStateOf(characters.firstOrNull()?.name.orEmpty()) }
-    var apiKey by remember { mutableStateOf("") }
+    var apiKey by remember { mutableStateOf(prefs.getString("agnes_api_key", "") ?: "") }
     var draft by remember { mutableStateOf("") }
     var autoPhoto by remember { mutableStateOf(false) }
     var communitySharingAccepted by remember { mutableStateOf(prefs.getBoolean("aihorde_sharing_accepted", false)) }
@@ -209,7 +209,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
             }
             OutlinedTextField(
                 value = apiKey,
-                onValueChange = { apiKey = it.trim() },
+                onValueChange = { apiKey = it.trim(); prefs.edit().putString("agnes_api_key", it.trim()).apply() },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Бесплатный API-ключ Agnes AI") },
                 placeholder = { Text("Вставь бесплатный ключ Agnes AI") },
@@ -217,8 +217,8 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                 visualTransformation = PasswordVisualTransformation()
             )
             Text(
-                if (apiKey.isNotBlank()) "Ключ введён и действует только до закрытия приложения."
-                else "Для чата используется бесплатный доступ Agnes AI. Ключ не сохраняется в приложении. Не подключай платный план и не пополняй баланс.",
+                if (apiKey.isNotBlank()) "Ключ сохранён локально в данных приложения на этом телефоне."
+                else "Для чата используется бесплатный доступ Agnes AI. Ключ сохраняется локально в данных приложения. Не подключай платный план и не пополняй баланс.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.secondary
             )
