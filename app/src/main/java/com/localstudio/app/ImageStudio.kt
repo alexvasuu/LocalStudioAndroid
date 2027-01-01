@@ -267,6 +267,27 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                 }
                 OutlinedTextField(hordeApiKey, { hordeApiKey = it; prefs.edit().putString("aihorde_api_key", it.trim()).apply() }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Личный API-ключ AI Horde") }, placeholder = { Text("Вставь ключ с aihorde.net") }, visualTransformation = PasswordVisualTransformation())
                 Text("Ключ хранится только в данных приложения на этом телефоне. Ключ Agnes AI сюда не подходит. Получить бесплатный ключ: https://stablehorde.net/register", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("Разрешить общую очередь AI Horde", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Запрос и результат могут быть доступны участникам сети. Без этого согласия бесплатная генерация не запускается.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = communitySharingAccepted,
+                        onCheckedChange = { accepted ->
+                            communitySharingAccepted = accepted
+                            prefs.edit().putBoolean("aihorde_sharing_accepted", accepted).apply()
+                        }
+                    )
+                }
                 OutlinedTextField(prompt, { prompt = it; onSavePrompt(it) }, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Описание изображения") }, placeholder = { Text("Взрослый вымышленный персонаж, одежда, поза, фон…") })
                 SimpleChoice("Стиль", style, listOf("Фотореализм", "Кинематографичный", "3D-рендер", "Иллюстрация", "Аниме")) { style = it }
                 SimpleChoice("Кадр", aspect, listOf("Портрет 3:4", "Квадрат 1:1", "Пейзаж 4:3", "Широкий 16:9")) { aspect = it }
