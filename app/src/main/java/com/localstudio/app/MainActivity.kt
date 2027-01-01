@@ -159,8 +159,8 @@ private fun StudioApp(
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
-                    0 -> CompanionChatScreen(context, characters, onGenerated = { gallery = localStudioGallery(context) }, initialCharacterName = activeCharacterName)
-                    1 -> ImageStudioScreen(context, characters, loadPrompt(), savePrompt, onGenerated = { gallery = localStudioGallery(context) })
+                    0 -> CompanionChatScreen(context, characters, onGenerated = { gallery = localStudioGallery(context) }, onCharacterUpdated = { updated -> characters = characters.map { if (it.name == updated.name) updated else it }; saveCharacters(characters) }, initialCharacterName = activeCharacterName)
+                    1 -> ImageStudioScreen(context, characters, loadPrompt(), savePrompt, onGenerated = { gallery = localStudioGallery(context) }, onCharacterUpdated = { updated -> characters = characters.map { if (it.name == updated.name) updated else it }; saveCharacters(characters) })
                     2 -> CharactersScreen(characters, onCreate = { showCreate = true }, onEdit = { editingCharacter = it },
                         onChat = { target -> activeCharacterName = target.name; tab = 0 },
                         onDelete = { target -> characters = characters.filterNot { it == target }; saveCharacters(characters) })
