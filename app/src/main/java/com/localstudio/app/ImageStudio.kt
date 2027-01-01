@@ -29,8 +29,9 @@ import java.net.URLEncoder
 import kotlin.random.Random
 
 internal suspend fun requestLocalStudioImage(context: Context, prompt: String, width: Int, height: Int, seed: Long = System.currentTimeMillis()): File = withContext(Dispatchers.IO) {
-    val encoded = URLEncoder.encode(prompt, "UTF-8")
-    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height&seed=$seed&nologo=true&private=true&enhance=false")
+    val encoded = URLEncoder.encode(prompt, "UTF-8").replace("+", "%20")
+    // Classic free Pollinations endpoint: one image per ~45 seconds per IP; no API key.
+    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height&seed=$seed&nologo=true")
     val connection = (endpoint.openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
         readTimeout = 180000
