@@ -62,7 +62,7 @@ internal suspend fun requestLocalStudioImage(
     val params = JSONObject()
         .put("width", safeWidth)
         .put("height", safeHeight)
-        .put("steps", 20)
+        .put("steps", 12)
         .put("seed", seed.toString())
         .put("cfg_scale", 7.0)
         .put("n", 1)
