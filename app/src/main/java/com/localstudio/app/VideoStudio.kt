@@ -33,39 +33,42 @@ internal suspend fun generateLocalStudioVideo(
     model: String,
     duration: Int
 ): File = withContext(Dispatchers.IO) {
-    require(apiKey.isNotBlank()) { "Введи бесплатный API-ключ Agnes AI." }
+    require(apiKey.isNotBlank()) { "Введи API-ключ Agnes AI." }
     require(prompt.isNotBlank()) { "Опиши сцену для видео." }
     require(model == "agnes-video-2.5-flash") { "Выбрана неподдерживаемая модель." }
 
     fun open(url: String, method: String = "GET"): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 30000
-            readTimeout = 180000
+            readTimeout = if (method == "POST") 180000 else 45000
             requestMethod = method
             instanceFollowRedirects = true
-            setRequestProperty("Authorization", "Bearer $apiKey")
-            setRequestProperty("Accept", "application/json,video/mp4,video/*;q=0.9,application/octet-stream;q=0.8")
-            setRequestProperty("User-Agent", "VeloraAndroid/1.1.0")
+            setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "VeloraAndroid/1.1.3")
         }
 
-    var connection = open("https://apihub.agnes-ai.com/v1/videos", "POST")
-    var videoUrl = ""
+    fun responseText(connection: HttpURLConnection): String =
+        (if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream)
+            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+
+    val create = open("https://apihub.agnes-ai.com/v1/videos", "POST")
+    val videoId: String
     try {
-        connection.doOutput = true
-        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        create.doOutput = true
+        create.setRequestProperty("Content-Type", "application/json; charset=utf-8")
         val payload = JSONObject()
             .put("model", "agnes-video-2.5-flash")
-            .put("prompt", prompt)
+            .put("prompt", prompt.trim())
             .put("seconds", duration.coerceIn(4, 12).toString())
             .put("mode", "text")
             .put("size", "720P")
             .put("aspect_ratio", "16:9")
             .put("n", 1)
-        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-        val status = connection.responseCode
-        val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
-            ?.bufferedReader()?.use { it.readText() }.orEmpty()
-        if (status !in 200..299) {
+        create.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+        val code = create.responseCode
+        val body = responseText(create)
+        if (code !in 200..299) {
             val detail = try {
                 val json = JSONObject(body)
                 listOf(
@@ -75,86 +78,124 @@ internal suspend fun generateLocalStudioVideo(
                     json.optString("request_id")
                 ).filter { it.isNotBlank() && it != "null" }.distinct().joinToString(" — ").take(500)
             } catch (_: Exception) { body.take(500) }
-            throw IllegalStateException(when (status) {
-                401, 403 -> "Agnes AI отклонил ключ. Проверь бесплатный API-ключ."
-                402 -> "Agnes AI требует баланс или платный доступ (HTTP 402). Несмотря на временную акцию, этот аккаунт сейчас не получил бесплатную генерацию. Ничего не покупай: Velora остановила запрос."
-                429 -> "Agnes AI ограничил частоту запросов (HTTP 429). Подожди и попробуй позже."
-                400, 422 -> "Agnes AI отклонил параметры видео: " + detail.ifBlank { "проверь описание и длительность." }
+            throw IllegalStateException(when (code) {
+                401, 403 -> "Agnes AI отклонил API-ключ. Проверь ключ в аккаунте Agnes AI."
+                402 -> "Agnes AI вернул HTTP 402: для этого аккаунта сейчас нет доступной бесплатной квоты и сервис требует баланс/оплату. Velora не будет списывать деньги или переключать платную модель. ${detail}"
+                429 -> "Agnes AI ограничил частоту запросов (HTTP 429). Подожди и попробуй позже. ${detail}"
+                400, 422 -> "Agnes AI отклонил параметры видео: ${detail.ifBlank { "проверь описание и длительность." }}"
                 503 -> "Очередь видеогенерации Agnes AI переполнена (HTTP 503). Попробуй позже."
-                in 500..599 -> "Сервис Agnes AI временно недоступен (HTTP $status)." + if (detail.isNotBlank()) " $detail" else ""
-                else -> "Ошибка Agnes AI HTTP $status."
+                in 500..599 -> "Сервис Agnes AI временно недоступен (HTTP $code). ${detail}"
+                else -> "Ошибка Agnes AI HTTP $code. ${detail}"
             })
         }
         val created = JSONObject(body)
-        val videoId = created.optString("video_id")
-        if (videoId.isBlank()) throw IllegalStateException("Agnes AI не вернул video_id для задания.")
-        connection.disconnect()
+        videoId = created.optString("video_id").takeIf { it.isNotBlank() && it != "null" }
+            ?: throw IllegalStateException("Agnes AI принял запрос, но не вернул video_id. Ответ: ${body.take(300)}")
+    } finally {
+        create.disconnect()
+    }
 
-        var completed = false
-        var failure = ""
-        for (attempt in 0 until 180) {
-            delay(2000)
-            connection = open("https://apihub.agnes-ai.com/agnesapi?video_id=" + Uri.encode(videoId) + "&model_name=agnes-video-2.5-flash")
-            val pollStatus = connection.responseCode
-            val pollBody = (if (pollStatus in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (pollStatus !in 200..299) {
-                if (pollStatus == 408 || pollStatus == 429 || pollStatus == 500 || pollStatus == 502 || pollStatus == 503 || pollStatus == 504) {
-                    connection.disconnect()
-                    delay((2000L * (1L shl (attempt / 3).coerceAtMost(3))).coerceAtMost(15000L))
+    var videoUrl = ""
+    var failure = ""
+    var completed = false
+    for (attempt in 0 until 300) {
+        delay(2000)
+        val poll = open("https://apihub.agnes-ai.com/agnesapi?video_id=" + Uri.encode(videoId) + "&model_name=agnes-video-2.5-flash")
+        try {
+            val code = poll.responseCode
+            val body = responseText(poll)
+            if (code !in 200..299) {
+                if (code == 408 || code == 429 || code == 500 || code == 502 || code == 503 || code == 504 || code == 520 || code == 522 || code == 524) {
+                    delay((1500L * (1L shl (attempt / 4).coerceAtMost(3))).coerceAtMost(12000L))
                     continue
                 }
                 val detail = try {
-                    val error = JSONObject(pollBody)
+                    val error = JSONObject(body)
                     listOf(error.optString("message"), error.optString("detail"), error.optString("request_id"))
                         .filter { it.isNotBlank() && it != "null" }.distinct().joinToString(" — ").take(400)
-                } catch (_: Exception) { pollBody.take(400) }
-                throw IllegalStateException(when (pollStatus) {
+                } catch (_: Exception) { body.take(400) }
+                throw IllegalStateException(when (code) {
                     401, 403 -> "Agnes AI отклонил ключ при проверке видео."
-                    402 -> "Agnes AI требует баланс или платный доступ даже для проверки задания. Ничего не покупай."
-                    in 500..599 -> "Сбой сервера при проверке видео Agnes AI (HTTP $pollStatus)." + if (detail.isNotBlank()) " $detail" else ""
-                    else -> "Не удалось проверить статус видео Agnes AI (HTTP $pollStatus)." + if (detail.isNotBlank()) " $detail" else ""
+                    402 -> "Agnes AI требует платный баланс даже для проверки задания. Ничего не покупай."
+                    else -> "Не удалось проверить видео Agnes AI (HTTP $code). ${detail}"
                 })
             }
-            val state = try { JSONObject(pollBody) } catch (_: Exception) { JSONObject() }
-            when (state.optString("status").lowercase()) {
+            val state = try { JSONObject(body) } catch (_: Exception) {
+                throw IllegalStateException("Agnes AI вернул некорректный ответ о состоянии видео.")
+            }
+            val stateName = state.optString("status").lowercase()
+            when (stateName) {
                 "completed", "succeeded", "success" -> {
-                    videoUrl = state.optString("url").ifBlank { state.optJSONObject("metadata")?.optString("url").orEmpty() }
+                    videoUrl = state.optString("url")
+                        .ifBlank { state.optJSONObject("metadata")?.optString("url").orEmpty() }
                     completed = videoUrl.isNotBlank()
-                    if (!completed) failure = "Задание завершено, но ссылка на MP4 отсутствует."
+                    if (!completed) failure = "Задание завершено, но Agnes AI не вернул ссылку на MP4."
                     break
                 }
                 "failed", "error", "cancelled" -> {
-                    failure = state.optJSONObject("error")?.optString("message")
-                        ?.takeIf { it.isNotBlank() && it != "null" }
-                        ?: state.optString("error").takeIf { it.isNotBlank() && it != "null" }
-                        ?: "Agnes AI не смог завершить генерацию."
+                    val error = state.opt("error")
+                    failure = when (error) {
+                        is JSONObject -> error.optString("message").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+                        else -> error?.toString()?.takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+                    }.ifBlank { "Agnes AI не смог завершить генерацию." }
                     break
                 }
             }
-            connection.disconnect()
+            // Some gateway responses expose progress before status settles.
+            if (state.optInt("progress", 0) >= 100 && state.optString("url").isNotBlank()) {
+                videoUrl = state.optString("url")
+                completed = true
+                break
+            }
+        } finally {
+            poll.disconnect()
         }
-        if (!completed) throw IllegalStateException(failure.ifBlank { "Видео не готово за 6 минут. Можно попробовать позже; повторно запрос автоматически не отправляется." })
-        connection.disconnect()
-        connection = open(videoUrl)
-        val downloadStatus = connection.responseCode
-        if (downloadStatus !in 200..299) throw IllegalStateException("Не удалось скачать готовое видео (HTTP $downloadStatus).")
-        val type = connection.contentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
+    }
+    if (!completed) {
+        throw IllegalStateException(failure.ifBlank { "Видео не готово за 10 минут. Задание не отправлялось повторно; попробуй позже." })
+    }
+
+    val download = open(videoUrl)
+    val folder = File(context.filesDir, "gallery").apply { mkdirs() }
+    val output = File(folder, "velora_video_" + System.currentTimeMillis() + ".mp4")
+    try {
+        download.setRequestProperty("Accept", "video/mp4,video/*,application/octet-stream")
+        val code = download.responseCode
+        if (code !in 200..299) throw IllegalStateException("Не удалось скачать готовое видео (HTTP $code).")
+        val type = download.contentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
         if (type.isNotBlank() && !type.startsWith("video/") && type != "application/octet-stream") {
             throw IllegalStateException("Agnes AI вернул файл неподдерживаемого типа: $type.")
         }
-        val bytes = connection.inputStream.use { it.readBytes() }
-        if (bytes.size < 1024) throw IllegalStateException("Agnes AI вернул пустой или слишком маленький видеофайл.")
-        val hasMp4Header = bytes.size >= 8 &&
-            bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() &&
-            bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()
-        if (!hasMp4Header) throw IllegalStateException("Ответ Agnes AI не похож на MP4-видео.")
-        val folder = File(context.filesDir, "gallery").apply { mkdirs() }
-        val output = File(folder, "velora_video_" + System.currentTimeMillis() + ".mp4")
-        output.outputStream().use { it.write(bytes) }
+        val declaredLength = download.contentLengthLong
+        if (declaredLength > 250L * 1024L * 1024L) throw IllegalStateException("Видео превышает лимит загрузки 250 МБ.")
+        var total = 0L
+        download.inputStream.use { input ->
+            output.outputStream().buffered().use { out ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > 250L * 1024L * 1024L) throw IllegalStateException("Видео превышает лимит загрузки 250 МБ.")
+                    out.write(buffer, 0, count)
+                }
+            }
+        }
+        if (total < 1024L) throw IllegalStateException("Agnes AI вернул пустой или слишком маленький видеофайл.")
+        val header = ByteArray(8)
+        val validMp4 = java.io.RandomAccessFile(output, "r").use { file ->
+            file.seek(4)
+            file.read(header, 0, 4) == 4 &&
+                header[0] == 'f'.code.toByte() && header[1] == 't'.code.toByte() &&
+                header[2] == 'y'.code.toByte() && header[3] == 'p'.code.toByte()
+        }
+        if (!validMp4) throw IllegalStateException("Ответ Agnes AI не похож на MP4-видео.")
         output
+    } catch (error: Exception) {
+        output.delete()
+        throw error
     } finally {
-        connection.disconnect()
+        download.disconnect()
     }
 }
 
