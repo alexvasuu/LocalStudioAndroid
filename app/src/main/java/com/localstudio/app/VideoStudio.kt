@@ -45,7 +45,7 @@ internal suspend fun generateLocalStudioVideo(
             instanceFollowRedirects = true
             setRequestProperty("Authorization", "Bearer $apiKey")
             setRequestProperty("Accept", "application/json,video/mp4,video/*;q=0.9,application/octet-stream;q=0.8")
-            setRequestProperty("User-Agent", "VeloraAndroid/1.0.9")
+            setRequestProperty("User-Agent", "VeloraAndroid/1.1.0")
         }
 
     var connection = open("https://apihub.agnes-ai.com/v1/videos", "POST")
