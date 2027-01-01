@@ -99,6 +99,7 @@ private fun StudioApp(
                 NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Чат") })
                 NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Персонажи") })
                 NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.Collections, null) }, label = { Text("Галерея") })
+                NavigationBarItem(selected = tab == 5, onClick = { tab = 5 }, icon = { Icon(Icons.Default.CameraAlt, null) }, label = { Text("Фото") })
                 NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Видео") })
                 NavigationBarItem(selected = tab == 4, onClick = { tab = 4 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Настройки") })
             }
@@ -116,13 +117,14 @@ private fun StudioApp(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Text(listOf("Твой чат", "Мои персонажи", "Галерея", "Видеостудия", "Настройки")[tab], style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(listOf("Твой чат", "Мои персонажи", "Галерея", "Видеостудия", "Настройки", "Фотостудия")[tab], style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(14.dp))
             when (tab) {
                 0 -> CompanionChatScreen(context, characters, onGenerated = { gallery = localStudioGallery(context) })
                 1 -> CharactersScreen(characters, onCreate = { showCreate = true }, onEdit = { editingCharacter = it })
                 2 -> LocalStudioGallery(context, gallery, onRefresh = { gallery = localStudioGallery(context) })
                 3 -> VideoStudioScreen(context, loadPrompt(), onGenerated = { gallery = localStudioGallery(context) })
+                5 -> ImageStudioScreen(context, characters, loadPrompt(), savePrompt, onGenerated = { gallery = localStudioGallery(context) })
                 else -> SettingsScreen()
             }
         }
