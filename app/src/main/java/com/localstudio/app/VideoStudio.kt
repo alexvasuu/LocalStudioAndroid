@@ -25,30 +25,25 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-private const val POLLINATIONS_BASE = "https://gen.pollinations.ai"
+private const val ZHIPU_BASE = "https://open.bigmodel.cn/api/paas/v4"
 
-private fun apiError(status: Int, detail: String): String = when (status) {
-    400 -> "Запрос отклонён (HTTP 400): $detail"
-    401, 403 -> "Ключ API недействителен или не имеет доступа. Нужен секретный ключ sk_ с разрешением на выбранную модель."
-    402 -> "Недостаточно доступного баланса или модель требует оплату. Проверь баланс и лимит ключа Pollinations."
-    404 -> "Задание не найдено или срок хранения результата истёк."
-    409 -> "Результат ещё не готов. Приложение продолжит проверку."
-    429 -> "Слишком много запросов. Подожди и попробуй снова."
-    in 500..599 -> "Сервис видео временно неисправен (HTTP $status): $detail"
-    else -> "Ошибка API HTTP $status: $detail"
+private fun zhipuError(code: Int, detail: String): String = when (code) {
+    401, 403 -> "Ключ Zhipu неверный или не имеет доступа. Проверь API Key в кабинете."
+    402 -> "Провайдер отклонил запрос по оплате/квоте. Для CogVideoX-Flash заявлена нулевая цена, но доступность зависит от аккаунта."
+    429 -> "Достигнут лимит запросов Zhipu. Подожди и повтори."
+    in 500..599 -> "Сервис Zhipu временно недоступен (HTTP $code): $detail"
+    else -> "Ошибка Zhipu HTTP $code: $detail"
 }
 
-private fun readError(connection: HttpURLConnection): String {
-    return try {
-        (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(700) }
-    } catch (_: Exception) { "Подробности ошибки недоступны." }
-}
+private fun readZhipuError(connection: HttpURLConnection): String =
+    try { (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(700) } }
+    catch (_: Exception) { "Подробности ошибки недоступны." }
 
 private fun saveVideo(context: Context, connection: HttpURLConnection): File {
     val contentType = connection.contentType.orEmpty().substringBefore(";").trim().lowercase()
     if (contentType.isNotBlank() && !contentType.startsWith("video/") && contentType != "application/octet-stream") {
         val detail = try { (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(350) } } catch (_: Exception) { "" }
-        throw IllegalStateException("Ожидался MP4, но сервис вернул $contentType. ${detail.ifBlank { "Проверь доступ к модели и баланс API." }}")
+        throw IllegalStateException("Ожидался MP4, но сервис вернул $contentType. ${detail.ifBlank { "Проверь доступ к модели." }}")
     }
     val folder = File(context.filesDir, "gallery").apply { mkdirs() }
     val output = File(folder, "localstudio_video_${System.currentTimeMillis()}.mp4")
@@ -71,46 +66,40 @@ internal suspend fun generateLocalStudioVideo(
     context: Context,
     prompt: String,
     apiKey: String,
-    model: String,
-    duration: Int,
     onProgress: (String) -> Unit
 ): File = withContext(Dispatchers.IO) {
-    val encoded = URLEncoder.encode(prompt, "UTF-8")
-    val endpoint = URL("$POLLINATIONS_BASE/video/$encoded?model=${URLEncoder.encode(model, "UTF-8")}&duration=$duration")
-    val submit = (endpoint.openConnection() as HttpURLConnection).apply {
+    val submit = (URL("$ZHIPU_BASE/videos/generations").openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
         readTimeout = 60000
-        requestMethod = "GET"
+        requestMethod = "POST"
+        doOutput = true
         setRequestProperty("Authorization", "Bearer $apiKey")
-        setRequestProperty("Accept", "video/mp4, application/json")
-        setRequestProperty("Prefer", "respond-async")
-        setRequestProperty("User-Agent", "VeloraAndroid/1.0")
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        setRequestProperty("Accept", "application/json")
     }
-
     try {
-        val submitStatus = submit.responseCode
-        if (submitStatus == HttpURLConnection.HTTP_OK) {
-            // Cached generations may be returned immediately as an MP4.
-            return@withContext saveVideo(context, submit)
+        val body = JSONObject()
+            .put("model", "cogvideox-flash")
+            .put("prompt", prompt.take(512))
+            .put("quality", "speed")
+            .put("size", "720x480")
+        submit.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val code = submit.responseCode
+        if (code !in 200..299) throw IllegalStateException(zhipuError(code, readZhipuError(submit)))
+        val submitted = JSONObject(submit.inputStream.bufferedReader().use { it.readText() })
+        val taskId = submitted.optString("id")
+        if (taskId.isBlank() || taskId == "null") {
+            throw IllegalStateException("Zhipu не вернул ID задания: ${submitted}")
         }
-        if (submitStatus != 202) {
-            throw IllegalStateException(apiError(submitStatus, readError(submit)))
-        }
+        withContext(Dispatchers.Main) { onProgress("CogVideoX-Flash принял задачу. Генерирую видео…") }
 
-        val jobId = JSONObject(submit.inputStream.bufferedReader().use { it.readText() }).optString("id")
-        if (jobId.isBlank() || jobId == "null") {
-            throw IllegalStateException("Pollinations вернул ответ 202 без идентификатора задания.")
-        }
-
-        withContext(Dispatchers.Main) { onProgress("Задание принято. Жду завершения генерации…") }
-        val statusUrl = URL("$POLLINATIONS_BASE/v1/jobs/$jobId")
-        // Jobs are asynchronous; poll every five seconds for up to 30 minutes.
-        var completed = false
-        var failedMessage: String? = null
+        val statusUrl = URL("$ZHIPU_BASE/async-result/$taskId")
+        var videoUrl: String? = null
+        var failure: String? = null
         var attempt = 0
-        while (attempt < 360 && !completed && failedMessage == null) {
+        while (attempt < 240 && videoUrl == null && failure == null) {
             Thread.sleep(5000)
-            val statusConnection = (statusUrl.openConnection() as HttpURLConnection).apply {
+            val poll = (statusUrl.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20000
                 readTimeout = 30000
                 requestMethod = "GET"
@@ -118,42 +107,35 @@ internal suspend fun generateLocalStudioVideo(
                 setRequestProperty("Accept", "application/json")
             }
             try {
-                val code = statusConnection.responseCode
-                if (code !in 200..299) {
-                    throw IllegalStateException(apiError(code, readError(statusConnection)))
-                }
-                val job = JSONObject(statusConnection.inputStream.bufferedReader().use { it.readText() })
-                when (job.optString("status").lowercase()) {
-                    "succeeded" -> {
-                        completed = true
-                        withContext(Dispatchers.Main) { onProgress("Видео готово. Загружаю MP4 на телефон…") }
+                val pollCode = poll.responseCode
+                if (pollCode !in 200..299) throw IllegalStateException(zhipuError(pollCode, readZhipuError(poll)))
+                val resultJson = JSONObject(poll.inputStream.bufferedReader().use { it.readText() })
+                when (resultJson.optString("task_status").uppercase()) {
+                    "SUCCESS" -> {
+                        val videos = resultJson.optJSONArray("video_result")
+                        videoUrl = videos?.optJSONObject(0)?.optString("url")?.takeIf { it.isNotBlank() && it != "null" }
+                        if (videoUrl == null) failure = "Задание завершено, но Zhipu не вернул ссылку на MP4."
                     }
-                    "failed", "cancelled", "canceled" -> {
-                        failedMessage = job.optString("error").ifBlank { "Задание завершилось с ошибкой на стороне модели." }
-                    }
+                    "FAIL" -> failure = resultJson.optString("error").ifBlank { "Модель не смогла завершить генерацию." }
                     else -> {
-                        val elapsed = (attempt + 1) * 5
-                        withContext(Dispatchers.Main) { onProgress("Видео генерируется… Прошло ${elapsed / 60} мин. ${elapsed % 60} сек.") }
+                        val seconds = (attempt + 1) * 5
+                        withContext(Dispatchers.Main) { onProgress("CogVideoX-Flash генерирует… ${seconds / 60} мин. ${seconds % 60} сек.") }
                     }
                 }
-            } finally { statusConnection.disconnect() }
+            } finally { poll.disconnect() }
             attempt++
         }
-
-        if (failedMessage != null) throw IllegalStateException(failedMessage!!)
-        if (!completed) throw IllegalStateException("Генерация не завершилась за 30 минут. Задание могло продолжиться на стороне сервиса; проверь историю Pollinations перед повторным запуском.")
-
-        val resultUrl = URL("$POLLINATIONS_BASE/v1/jobs/$jobId/result")
-        val download = (resultUrl.openConnection() as HttpURLConnection).apply {
+        if (failure != null) throw IllegalStateException(failure!!)
+        if (videoUrl == null) throw IllegalStateException("Ожидание превысило 20 минут. Попробуй позже; повторный запуск создаст новое задание.")
+        withContext(Dispatchers.Main) { onProgress("Видео готово. Скачиваю MP4 на телефон…") }
+        val download = (URL(videoUrl!!).openConnection() as HttpURLConnection).apply {
             connectTimeout = 30000
             readTimeout = 300000
             requestMethod = "GET"
-            setRequestProperty("Authorization", "Bearer $apiKey")
-            setRequestProperty("Accept", "video/mp4")
         }
         try {
-            val code = download.responseCode
-            if (code !in 200..299) throw IllegalStateException(apiError(code, readError(download)))
+            val downloadCode = download.responseCode
+            if (downloadCode !in 200..299) throw IllegalStateException("Не удалось скачать результат (HTTP $downloadCode): ${readZhipuError(download)}")
             saveVideo(context, download)
         } finally { download.disconnect() }
     } finally { submit.disconnect() }
@@ -164,8 +146,6 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
     val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf(initialPrompt) }
     var apiKey by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf("bytedance/seedance-2.0-fast") }
-    var duration by remember { mutableIntStateOf(5) }
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<File?>(null) }
@@ -177,43 +157,33 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                     Spacer(Modifier.width(8.dp))
                     Text("AI-видеостудия", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                 }
-                Text("Создание MP4-клипов по описанию. Долгие запросы выполняются в фоновом задании Pollinations: приложение проверяет статус и скачивает видео после завершения.", style = MaterialTheme.typography.bodySmall)
+                Text("Бесплатная модель CogVideoX-Flash от Zhipu. Запрос отправляется напрямую в асинхронный API; после завершения MP4 скачивается в галерею.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it.trim() },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Pollinations API key") },
-                    placeholder = { Text("sk_…") },
+                    label = { Text("Zhipu API Key") },
+                    placeholder = { Text("Вставь ключ из BigModel") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation()
                 )
-                Text("Ключ используется только в этой сессии и не сохраняется приложением. Для видеомоделей нужен секретный ключ sk_; генерация может списывать баланс.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                Text("Модель CogVideoX-Flash указана в официальном прайсе как бесплатная. Ключ API нужен для авторизации, но платный баланс для этой модели не должен требоваться. У аккаунта могут быть лимиты запросов.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 4,
-                    label = { Text("Опиши видео") },
+                    label = { Text("Опиши видео (до 512 символов)") },
                     placeholder = { Text("Кто в кадре, что делает, движение камеры, место, свет, стиль…") }
                 )
-                VideoChoice("Модель", model, listOf(
-                    "bytedance/seedance-2.0-fast",
-                    "google/veo-3.1-fast",
-                    "x-ai/grok-imagine-video-1.5-lite",
-                    "alibaba/wan-2.6",
-                    "kwaivgi/kling-v3.0-std"
-                )) { model = it }
-                VideoChoice("Длительность", "$duration секунд", listOf("4 секунд", "5 секунд", "6 секунд", "8 секунд", "10 секунд")) {
-                    duration = it.substringBefore(" ").toIntOrNull() ?: 5
-                }
                 Button(
                     onClick = {
                         running = true
-                        status = "Отправляю запрос видеомодели…"
+                        status = "Отправляю запрос в CogVideoX-Flash…"
                         result = null
                         scope.launch {
                             try {
-                                val file = generateLocalStudioVideo(context, prompt.trim(), apiKey, model, duration) { status = it }
+                                val file = generateLocalStudioVideo(context, prompt.trim(), apiKey) { status = it }
                                 result = file
                                 status = "Видео готово и сохранено в локальную галерею."
                                 onGenerated()
@@ -222,13 +192,13 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                             } finally { running = false }
                         }
                     },
-                    enabled = !running && apiKey.startsWith("sk_") && prompt.isNotBlank(),
+                    enabled = !running && apiKey.isNotBlank() && prompt.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Default.Movie, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (running) "Генерирую видео…" else "Создать видео")
+                    Text(if (running) "Генерирую видео…" else "Создать бесплатное видео")
                 }
                 if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 result?.let { file ->
@@ -248,8 +218,8 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
         }
         Card {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Важно о стоимости", fontWeight = FontWeight.Bold)
-                Text("Видеогенерация не является бесплатной гарантированной функцией. Pollinations требует API-ключ; доступность и цена зависят от баланса, модели и длительности. Перед запуском проверь стоимость в кабинете провайдера.", style = MaterialTheme.typography.bodySmall)
+                Text("О бесплатном режиме", fontWeight = FontWeight.Bold)
+                Text("Используется CogVideoX-Flash от Zhipu (официальная цена: бесплатно). Нужен бесплатный API Key. Действуют ограничения скорости и доступности сервиса; платные модели не вызываются.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
