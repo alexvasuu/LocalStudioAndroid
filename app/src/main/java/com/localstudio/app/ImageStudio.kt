@@ -39,7 +39,8 @@ internal suspend fun requestAiHordeImage(
     seed: Long = System.currentTimeMillis(),
     allowCommunitySharing: Boolean = false,
     referenceImage: File? = null,
-    apiKey: String = context.getSharedPreferences("local_studio", Context.MODE_PRIVATE).getString("aihorde_api_key", "").orEmpty()
+    apiKey: String = context.getSharedPreferences("local_studio", Context.MODE_PRIVATE).getString("aihorde_api_key", "").orEmpty(),
+    allowNsfw: Boolean = false
 ): File = withContext(Dispatchers.IO) {
     require(allowCommunitySharing) {
         "Сначала разреши отправку запроса в общедоступную сеть AI Horde. Там работают компьютеры добровольцев; анонимные запросы могут быть общедоступны."
@@ -76,8 +77,8 @@ internal suspend fun requestAiHordeImage(
         .put("prompt", "$prompt ### blurry, low quality, deformed anatomy, extra fingers, watermark, inconsistent face, different person")
         .put("params", params)
         .put("allow_downgrade", true)
-        .put("nsfw", false)
-        .put("censor_nsfw", true)
+        .put("nsfw", allowNsfw)
+        .put("censor_nsfw", !allowNsfw)
         .put("r2", true)
         .put("shared", true)
     referenceImage?.takeIf { it.exists() && it.length() > 0 }?.let { reference ->
@@ -273,9 +274,10 @@ internal suspend fun requestLocalStudioImage(
     providerMode: String = "Только AI Horde",
     comfyUrl: String = "",
     comfyCheckpoint: String = "",
-    negativePrompt: String = ""
+    negativePrompt: String = "",
+    allowNsfw: Boolean = false
 ): File = requestAiHordeImage(
-    context, prompt, width, height, seed, allowCommunitySharing, referenceImage, apiKey
+    context, prompt, width, height, seed, allowCommunitySharing, referenceImage, apiKey, allowNsfw
 )
 
 internal fun localStudioGallery(context: Context): List<File> =
@@ -299,6 +301,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
     var imageCount by remember { mutableIntStateOf(1) }
     var showPromptDetails by remember { mutableStateOf(false) }
     var communitySharingAccepted by remember { mutableStateOf(context.getSharedPreferences("local_studio", Context.MODE_PRIVATE).getBoolean("aihorde_sharing_accepted", false)) }
+    var adultContentAccepted by remember { mutableStateOf(prefs.getBoolean("aihorde_adult_accepted", false)) }
     val size = when (aspect) {
         "Квадрат 1:1" -> 768 to 768
         "Пейзаж 4:3" -> 768 to 576
@@ -360,12 +363,36 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                         }
                     )
                 }
-                OutlinedTextField(prompt, { prompt = it; onSavePrompt(it) }, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Описание изображения") }, placeholder = { Text("Взрослый вымышленный персонаж, одежда, поза, фон…") })
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("Разрешить контент 18+", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Только вымышленные совершеннолетние персонажи. Запрос отправляется на общедоступные добровольные серверы; поддержка зависит от модели и работника.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = adultContentAccepted,
+                        onCheckedChange = { accepted ->
+                            adultContentAccepted = accepted
+                            prefs.edit().putBoolean("aihorde_adult_accepted", accepted).apply()
+                        }
+                    )
+                }
+                OutlinedTextField(prompt, { prompt = it; onSavePrompt(it) }, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Описание изображения") }, placeholder = { Text("Совершеннолетний вымышленный персонаж, одежда, поза, фон…") })
                 SimpleChoice("Стиль", style, listOf("Фотореализм", "Кинематографичный", "3D-рендер", "Иллюстрация", "Аниме")) { style = it }
                 SimpleChoice("Кадр", aspect, listOf("Портрет 3:4", "Квадрат 1:1", "Пейзаж 4:3", "Широкий 16:9")) { aspect = it }
                 SimpleChoice("Количество разных вариантов", "$imageCount фото", listOf("1 фото", "2 фото", "3 фото", "4 фото")) { imageCount = it.substringBefore(" ").toIntOrNull() ?: 4 }
                 SimpleChoice("Освещение", light, listOf("Мягкий студийный свет", "Золотой час", "Неоновый свет", "Дневной свет", "Драматичный свет")) { light = it }
                 OutlinedTextField(negative, { negative = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Негативный запрос") })
+                if (selectedCharacter != null && selectedCharacter.age < 18) {
+                    Text("Генерация для персонажа младше 18 лет отключена. Для фотогенерации выбери совершеннолетнего персонажа.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
                 if (selectedCharacter != null) {
                     Text(if (selectedCharacter.referenceImagePath.isBlank()) "Для нового персонажа сначала создастся портрет, который сохранится как референс для следующих кадров." else "Для сохранения внешности используется референс персонажа в режиме img2img. Это повышает сходство, но не гарантирует пиксельную идентичность.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 }
@@ -384,7 +411,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                                 } else {
                                     "$fullPrompt\nВАРИАНТ КАДРА ${index + 1}: сохрани лицо и все черты персонажа по референсу; меняй только ракурс камеры, небольшую вариацию позы и момент съёмки. Не меняй внешность, одежду или место."
                                 }
-                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted, referenceImage = reference, apiKey = hordeApiKey, negativePrompt = negative)
+                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000), allowCommunitySharing = communitySharingAccepted, referenceImage = reference, apiKey = hordeApiKey, negativePrompt = negative, allowNsfw = adultContentAccepted)
                                 if (index == 0 && selectedCharacter != null && reference == null) {
                                     onCharacterUpdated(selectedCharacter.copy(referenceImagePath = file.absolutePath))
                                 }
@@ -399,7 +426,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                             onGenerated()
                         } finally { running = false }
                     }
-                }, modifier = Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && !running && communitySharingAccepted && hordeApiKey.isNotBlank()) {
+                }, modifier = Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && !running && communitySharingAccepted && hordeApiKey.isNotBlank() && (selectedCharacter == null || selectedCharacter.age >= 18)) {
                     if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Default.AutoAwesome, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
