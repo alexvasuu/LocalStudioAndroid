@@ -24,7 +24,8 @@ function verifyInitData(initData) {
   const hash = params.get("hash");
   const authDate = Number(params.get("auth_date") || 0);
   if (!hash || !/^([a-f0-9]{64})$/i.test(hash)) return null;
-  const nowSeconds = Math.floor(Date.now() / 1000);\n  if (!authDate || authDate > nowSeconds + 30 || nowSeconds - authDate > 86400) return null;
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (!authDate || authDate > nowSeconds + 30 || nowSeconds - authDate > 86400) return null;
   params.delete("hash");
   params.delete("signature");
   const checkString = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join("\n");
