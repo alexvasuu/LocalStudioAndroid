@@ -45,11 +45,21 @@ private fun readError(connection: HttpURLConnection): String {
 }
 
 private fun saveVideo(context: Context, connection: HttpURLConnection): File {
+    val contentType = connection.contentType.orEmpty().substringBefore(";").trim().lowercase()
+    if (contentType.isNotBlank() && !contentType.startsWith("video/") && contentType != "application/octet-stream") {
+        val detail = try { (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(350) } } catch (_: Exception) { "" }
+        throw IllegalStateException("Ожидался MP4, но сервис вернул $contentType. ${detail.ifBlank { "Проверь доступ к модели и баланс API." }}")
+    }
     val folder = File(context.filesDir, "gallery").apply { mkdirs() }
     val output = File(folder, "localstudio_video_${System.currentTimeMillis()}.mp4")
     try {
         connection.inputStream.use { input -> output.outputStream().use { out -> input.copyTo(out) } }
         if (output.length() < 1024) throw IllegalStateException("Сервис вернул пустой или слишком маленький видеофайл.")
+        val header = ByteArray(12)
+        val bytesRead = output.inputStream().use { it.read(header) }
+        if (bytesRead < 8 || String(header, 4, 4, Charsets.US_ASCII) != "ftyp") {
+            throw IllegalStateException("Ответ сервиса не является корректным MP4-файлом. Файл не добавлен в галерею.")
+        }
         return output
     } catch (error: Exception) {
         output.delete()
