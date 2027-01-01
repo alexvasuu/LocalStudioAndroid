@@ -50,20 +50,26 @@ internal suspend fun requestLocalStudioImage(
         requestMethod = "POST"
         doOutput = true
         setRequestProperty("apikey", apiKey.trim())
-        setRequestProperty("Client-Agent", "Velora:1.0.8:https://github.com/alexvasuu/LocalStudioAndroid")
+        setRequestProperty("Client-Agent", "Velora:1.0.9:https://github.com/alexvasuu/LocalStudioAndroid")
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
         setRequestProperty("Accept", "application/json")
     }
+    // Keep free-tier jobs within a conservative 512px long-side budget.
+    // Preserve orientation while rounding dimensions down to Horde's 64px grid.
+    val scale = minOf(1.0, 512.0 / maxOf(width, height).coerceAtLeast(1))
+    val safeWidth = (((width * scale).toInt() / 64) * 64).coerceIn(256, 512)
+    val safeHeight = (((height * scale).toInt() / 64) * 64).coerceIn(256, 512)
     val params = JSONObject()
-        .put("width", (((width.coerceIn(256, 768) + 32) / 64) * 64).coerceIn(256, 768))
-        .put("height", (((height.coerceIn(256, 768) + 32) / 64) * 64).coerceIn(256, 768))
-        .put("steps", 30)
+        .put("width", safeWidth)
+        .put("height", safeHeight)
+        .put("steps", 20)
         .put("seed", seed.toString())
-        .put("cfg_scale", 7.5)
+        .put("cfg_scale", 7.0)
         .put("n", 1)
     val request = JSONObject()
         .put("prompt", "$prompt ### blurry, low quality, deformed anatomy, extra fingers, watermark, inconsistent face, different person")
         .put("params", params)
+        .put("allow_downgrade", true)
         .put("nsfw", false)
         .put("censor_nsfw", true)
         .put("r2", true)
@@ -121,7 +127,7 @@ internal suspend fun requestLocalStudioImage(
             connectTimeout = 15000
             readTimeout = 20000
             requestMethod = "GET"
-            setRequestProperty("Client-Agent", "Velora:1.0.8:https://github.com/alexvasuu/LocalStudioAndroid")
+            setRequestProperty("Client-Agent", "Velora:1.0.9:https://github.com/alexvasuu/LocalStudioAndroid")
             setRequestProperty("Accept", "application/json")
         }
         try {
@@ -151,7 +157,7 @@ internal suspend fun requestLocalStudioImage(
         connectTimeout = 15000
         readTimeout = 30000
         requestMethod = "GET"
-        setRequestProperty("Client-Agent", "Velora:1.0.8:https://github.com/alexvasuu/LocalStudioAndroid")
+        setRequestProperty("Client-Agent", "Velora:1.0.9:https://github.com/alexvasuu/LocalStudioAndroid")
         setRequestProperty("Accept", "application/json")
     }
     val imageUrl: String
