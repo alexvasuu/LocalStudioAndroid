@@ -99,140 +99,155 @@ private fun StudioApp(
     var showCreate by remember { mutableStateOf(false) }
     var editingCharacter by remember { mutableStateOf<Character?>(null) }
     var gallery by remember { mutableStateOf(localStudioGallery(context)) }
+    val titles = listOf("Твой мир", "Фотостудия", "Мои персонажи", "Галерея", "Видеостудия", "Настройки")
     Scaffold(
         containerColor = Ink,
         bottomBar = {
-            NavigationBar(containerColor = Panel) {
-                NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Чат") })
-                NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.CameraAlt, null) }, label = { Text("Студия") })
-                NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Персонажи") })
-                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.Collections, null) }, label = { Text("Галерея") })
-                NavigationBarItem(selected = tab == 4, onClick = { tab = 4 }, icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Видео") })
-                NavigationBarItem(selected = tab == 5, onClick = { tab = 5 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Настройки") })
+            NavigationBar(containerColor = Panel, tonalElevation = 0.dp) {
+                val nav = listOf(
+                    Triple("Чат", Icons.Default.AutoAwesome, 0),
+                    Triple("Фото", Icons.Default.CameraAlt, 1),
+                    Triple("Герои", Icons.Default.Person, 2),
+                    Triple("Галерея", Icons.Default.Collections, 3),
+                    Triple("Видео", Icons.Default.AutoAwesome, 4),
+                    Triple("Ещё", Icons.Default.Settings, 5)
+                )
+                nav.forEach { item ->
+                    NavigationBarItem(selected = tab == item.third, onClick = { tab = item.third },
+                        icon = { Icon(item.second, contentDescription = item.first) },
+                        label = { Text(item.first, maxLines = 1) })
+                }
             }
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
-            Spacer(Modifier.height(18.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(42.dp).background(Accent.copy(alpha = .18f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.CameraAlt, null, tint = Pink, modifier = Modifier.size(24.dp))
+        Column(Modifier.fillMaxSize().padding(padding).background(Ink).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).background(Accent.copy(alpha = .16f), RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.AutoAwesome, null, tint = Pink, modifier = Modifier.size(25.dp))
                 }
-                Column {
-                    Text("VELORA", color = Accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Black)
-                    Text("CREATE • STYLE • SAVE", color = Muted, style = MaterialTheme.typography.labelSmall)
+                Spacer(Modifier.width(11.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("VELORA", color = Color.White, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
+                    Text("YOUR AI CREATIVE WORLD", color = Accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
+                Surface(color = Panel, shape = RoundedCornerShape(50)) {
+                    Text("1.1.0", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = Accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Text(listOf("Твой чат", "Фотостудия", "Мои персонажи", "Галерея", "Видеостудия", "Настройки")[tab], style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(14.dp))
-            when (tab) {
-                0 -> CompanionChatScreen(context, characters, onGenerated = { gallery = localStudioGallery(context) })
-                1 -> ImageStudioScreen(context, characters, loadPrompt(), savePrompt, onGenerated = { gallery = localStudioGallery(context) })
-                2 -> CharactersScreen(characters, onCreate = { showCreate = true }, onEdit = { editingCharacter = it }, onDelete = { target ->
-                    characters = characters.filterNot { it == target }
-                    saveCharacters(characters)
-                })
-                3 -> LocalStudioGallery(context, gallery, onRefresh = { gallery = localStudioGallery(context) })
-                4 -> VideoStudioScreen(context, loadPrompt(), onGenerated = { gallery = localStudioGallery(context) })
-                else -> SettingsScreen()
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(titles[tab], color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        listOf(
+                            "Общайся, создавай истории и развивай отношения с персонажами.",
+                            "Превращай идеи и образы персонажей в изображения.",
+                            "Твои герои, их внешность, характер и личные истории.",
+                            "Все созданные изображения и видео в одном месте.",
+                            "Создавай короткие видео из текстовых сцен.",
+                            "Приватность, хранение и параметры Velora."
+                        )[tab],
+                        color = Muted, style = MaterialTheme.typography.bodySmall
+                    )
+                    if (tab == 0 || tab == 2) {
+                        Surface(color = Accent.copy(alpha = .13f), shape = RoundedCornerShape(50)) {
+                            Text(characters.size.toString() + " персонажей · 18+", Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = Accent, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                    0 -> CompanionChatScreen(context, characters, onGenerated = { gallery = localStudioGallery(context) })
+                    1 -> ImageStudioScreen(context, characters, loadPrompt(), savePrompt, onGenerated = { gallery = localStudioGallery(context) })
+                    2 -> CharactersScreen(characters, onCreate = { showCreate = true }, onEdit = { editingCharacter = it },
+                        onDelete = { target -> characters = characters.filterNot { it == target }; saveCharacters(characters) })
+                    3 -> LocalStudioGallery(context, gallery, onRefresh = { gallery = localStudioGallery(context) })
+                    4 -> VideoStudioScreen(context, loadPrompt(), onGenerated = { gallery = localStudioGallery(context) })
+                    else -> SettingsScreen()
+                }
             }
         }
     }
     if (!adultUserConfirmed) {
         Box(Modifier.fillMaxSize().background(Ink))
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text("Подтверждение возраста 18+") },
+        AlertDialog(onDismissRequest = {}, title = { Text("Подтверждение возраста 18+") },
             text = { Text("Velora предназначено для совершеннолетних. Подтверди, что тебе исполнилось 18 лет. Это самостоятельное подтверждение, а не проверка документа или личности. Персонажи для генерации также должны быть вымышленными взрослыми людьми.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    saveAdultUserConfirmation(true)
-                    adultUserConfirmed = true
-                }) { Text("Мне есть 18 лет") }
-            },
-            dismissButton = {
-                TextButton(onClick = { (context as? ComponentActivity)?.finish() }) { Text("Мне нет 18") }
-            }
-        )
+            confirmButton = { TextButton(onClick = { saveAdultUserConfirmation(true); adultUserConfirmed = true }) { Text("Мне есть 18 лет") } },
+            dismissButton = { TextButton(onClick = { (context as? ComponentActivity)?.finish() }) { Text("Мне нет 18") } })
     }
     if (showCreate && adultUserConfirmed) {
         CreateCharacterDialog(onDismiss = { showCreate = false }, onCreate = { c ->
-            characters = characters + c
-            saveCharacters(characters)
-            showCreate = false
-            tab = 1
+            characters = characters + c; saveCharacters(characters); showCreate = false; tab = 2
         })
     }
     editingCharacter?.takeIf { adultUserConfirmed }?.let { current ->
         CreateCharacterDialog(initial = current, onDismiss = { editingCharacter = null }, onCreate = { updated ->
-            characters = characters.map { if (it === current || it == current) updated else it }
-            saveCharacters(characters)
-            editingCharacter = null
+            characters = characters.map { if (it == current) updated else it }; saveCharacters(characters); editingCharacter = null
         })
     }
 }
 
 @Composable
 private fun CharactersScreen(characters: List<Character>, onCreate: () -> Unit, onEdit: (Character) -> Unit, onDelete: (Character) -> Unit) {
+    var query by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<Character?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Button(onClick = onCreate, modifier = Modifier.fillMaxWidth()) { Text("＋  Новый персонаж") }
-        if (characters.isEmpty()) EmptyState("Пока здесь пусто", "Создай первого персонажа — он сохранится на этом телефоне.")
-        else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(characters) { c ->
-                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(46.dp).background(Accent.copy(alpha = .18f), CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Person, null, tint = Accent)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(c.name, fontWeight = FontWeight.Bold)
-                            Text(c.age + " лет • " + c.look, color = Muted, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Column(horizontalAlignment = Alignment.End) {
-                            TextButton(onClick = { onEdit(c) }) { Text("Изменить") }
-                            TextButton(onClick = { deleteTarget = c }, colors = ButtonDefaults.textButtonColors(contentColor = Pink)) {
-                                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Удалить")
+    var profile by remember { mutableStateOf<Character?>(null) }
+    val filtered = remember(characters, query) { characters.filter { it.name.contains(query, true) || it.look.contains(query, true) } }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(onClick = onCreate, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+            Icon(Icons.Default.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text("Создать персонажа")
+        }
+        OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            placeholder = { Text("Найти персонажа…") }, leadingIcon = { Icon(Icons.Default.Person, null, tint = Muted) },
+            shape = RoundedCornerShape(16.dp))
+        if (filtered.isEmpty()) {
+            EmptyState(if (characters.isEmpty()) "Твоя история начинается здесь" else "Ничего не найдено",
+                if (characters.isEmpty()) "Создай первого героя: задай внешность, характер и стиль общения." else "Попробуй другое имя или описание.")
+        } else {
+            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 14.dp)) {
+                items(filtered) { c ->
+                    Card(onClick = { profile = c }, modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val avatar by produceState<Bitmap?>(initialValue = null, c.referenceImagePath) {
+                                value = if (c.referenceImagePath.isNotBlank()) withContext(Dispatchers.IO) { BitmapFactory.decodeFile(c.referenceImagePath) } else null
                             }
+                            if (avatar != null) Image(avatar!!.asImageBitmap(), "Портрет " + c.name, modifier = Modifier.size(76.dp))
+                            else Box(Modifier.size(76.dp).background(Accent.copy(alpha = .14f), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Person, null, tint = Accent, modifier = Modifier.size(34.dp))
+                            }
+                            Spacer(Modifier.width(13.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(c.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                Text(c.age + " лет · вымышленный персонаж", color = Accent, style = MaterialTheme.typography.labelSmall)
+                                Text(c.look.lineSequence().firstOrNull { it.startsWith("Характер:") }?.substringAfter(":")?.trim() ?: c.look.take(90),
+                                    color = Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                            }
+                            Icon(Icons.Default.AutoAwesome, null, tint = Pink, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
             }
         }
     }
-    deleteTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("Удалить персонажа?") },
-            text = { Text("«${target.name}» будет удалён из списка. Уже сохранённые фотографии и переписка не удаляются.") },
-            confirmButton = {
-                TextButton(onClick = { onDelete(target); deleteTarget = null }, colors = ButtonDefaults.textButtonColors(contentColor = Pink)) { Text("Удалить") }
-            },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } }
-        )
+    profile?.let { c ->
+        AlertDialog(onDismissRequest = { profile = null }, title = { Text(c.name, fontWeight = FontWeight.Bold) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(c.age + " лет · совершеннолетний вымышленный персонаж", color = Accent, style = MaterialTheme.typography.labelMedium)
+                Text(c.look, color = Muted, style = MaterialTheme.typography.bodySmall)
+            } },
+            confirmButton = { TextButton(onClick = { profile = null }) { Text("Готово") } },
+            dismissButton = { Row {
+                TextButton(onClick = { profile = null; onEdit(c) }) { Text("Изменить") }
+                TextButton(onClick = { profile = null; deleteTarget = c }) { Text("Удалить", color = Pink) }
+            } })
     }
-}
-
-@Composable
-private fun SettingsScreen() {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.padding(18.dp)) {
-                Text("Хранение данных", fontWeight = FontWeight.Bold)
-                Text("Профили персонажей и галерея хранятся на устройстве. Для генерации изображений нужен интернет: текст запроса отправляется внешнему сервису.", color = Muted)
-            }
-        }
-        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.padding(18.dp)) {
-                Text("Версия", fontWeight = FontWeight.Bold)
-                Text("Velora 1.0.3 • Android 8.0+", color = Muted)
-            }
-        }
+    deleteTarget?.let { target ->
+        AlertDialog(onDismissRequest = { deleteTarget = null }, title = { Text("Удалить персонажа?") },
+            text = { Text("«" + target.name + "» будет удалён из списка. Уже сохранённые фотографии и переписка не удаляются.") },
+            confirmButton = { TextButton(onClick = { onDelete(target); deleteTarget = null }, colors = ButtonDefaults.textButtonColors(contentColor = Pink)) { Text("Удалить") } },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } })
     }
 }
 
