@@ -1,4 +1,4 @@
-name = "velora-private-bot"
+name = "verola-bot"
 main = "src/index.js"
 compatibility_date = "2026-12-15"
 
