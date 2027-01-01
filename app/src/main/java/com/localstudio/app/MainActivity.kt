@@ -105,8 +105,7 @@ private fun StudioApp(
                 NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Чат") })
                 NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Персонажи") })
                 NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.Collections, null) }, label = { Text("Галерея") })
-                NavigationBarItem(selected = tab == 5, onClick = { tab = 5 }, icon = { Icon(Icons.Default.CameraAlt, null) }, label = { Text("Фото") })
-                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.Movie, null) }, label = { Text("Видео") })
+                NavigationBarItem(selected = tab == 6, onClick = { tab = 6 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Ещё") })
             }
         }
     ) { padding ->
@@ -143,7 +142,7 @@ private fun StudioApp(
             }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    listOf("Твой чат", "Мои персонажи", "Медиатека", "Видеостудия", "Настройки", "Фотостудия")[tab],
+                    listOf("Твой чат", "Мои персонажи", "Медиатека", "Видеостудия", "Настройки", "Фотостудия", "Инструменты")[tab],
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
@@ -155,7 +154,8 @@ private fun StudioApp(
                         2 -> "Всё созданное — в одном месте"
                         3 -> "Превращай идеи в видео"
                         4 -> "Настрой приложение под себя"
-                        else -> "Создавай изображения по своему описанию"
+                        5 -> "Создавай изображения по своему описанию"
+                        else -> "Фото, видео и параметры приложения"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = Muted
@@ -168,6 +168,7 @@ private fun StudioApp(
                     2 -> LocalStudioGallery(context, gallery, onRefresh = { gallery = localStudioGallery(context) })
                     3 -> VideoStudioScreen(context, loadPrompt(), onGenerated = { gallery = localStudioGallery(context) })
                     5 -> ImageStudioScreen(context, characters, loadPrompt(), savePrompt, onGenerated = { gallery = localStudioGallery(context) })
+                    6 -> StudioToolsScreen(onPhoto = { tab = 5 }, onVideo = { tab = 3 }, onSettings = { tab = 4 })
                     else -> SettingsScreen()
                 }
             }
@@ -187,6 +188,37 @@ private fun StudioApp(
             saveCharacters(characters)
             editingCharacter = null
         })
+    }
+}
+
+@Composable
+private fun StudioToolsScreen(onPhoto: () -> Unit, onVideo: () -> Unit, onSettings: () -> Unit) {
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF30213F))) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Творческая мастерская", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Выбери инструмент для следующего проекта. Все основные разделы собраны здесь.", color = Muted)
+            }
+        }
+        ToolCard("Фотостудия", "Генерация изображений и настройка промпта", Icons.Default.CameraAlt, onPhoto)
+        ToolCard("Видеостудия", "Создание коротких видео по описанию", Icons.Default.Movie, onVideo)
+        ToolCard("Настройки", "Хранение данных и информация о приложении", Icons.Default.Settings, onSettings)
+    }
+}
+
+@Composable
+private fun ToolCard(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.size(52.dp).background(Accent.copy(alpha = .14f), RoundedCornerShape(17.dp)), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = Accent, modifier = Modifier.size(25.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text(subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+            Text("›", color = Accent, style = MaterialTheme.typography.headlineMedium)
+        }
     }
 }
 
