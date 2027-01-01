@@ -418,7 +418,6 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                     }
                 ) { Icon(Icons.Default.Send, contentDescription = "Отправить") }
             }
-        }
     }
     LaunchedEffect(messages.size, busy) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
