@@ -12,7 +12,6 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -20,50 +19,136 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+
+private const val POLLINATIONS_BASE = "https://gen.pollinations.ai"
+
+private fun apiError(status: Int, detail: String): String = when (status) {
+    400 -> "Запрос отклонён (HTTP 400): $detail"
+    401, 403 -> "Ключ API недействителен или не имеет доступа. Нужен секретный ключ sk_ с разрешением на выбранную модель."
+    402 -> "Недостаточно доступного баланса или модель требует оплату. Проверь баланс и лимит ключа Pollinations."
+    404 -> "Задание не найдено или срок хранения результата истёк."
+    409 -> "Результат ещё не готов. Приложение продолжит проверку."
+    429 -> "Слишком много запросов. Подожди и попробуй снова."
+    in 500..599 -> "Сервис видео временно неисправен (HTTP $status): $detail"
+    else -> "Ошибка API HTTP $status: $detail"
+}
+
+private fun readError(connection: HttpURLConnection): String {
+    return try {
+        (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(700) }
+    } catch (_: Exception) { "Подробности ошибки недоступны." }
+}
+
+private fun saveVideo(context: Context, connection: HttpURLConnection): File {
+    val folder = File(context.filesDir, "gallery").apply { mkdirs() }
+    val output = File(folder, "localstudio_video_${System.currentTimeMillis()}.mp4")
+    try {
+        connection.inputStream.use { input -> output.outputStream().use { out -> input.copyTo(out) } }
+        if (output.length() < 1024) throw IllegalStateException("Сервис вернул пустой или слишком маленький видеофайл.")
+        return output
+    } catch (error: Exception) {
+        output.delete()
+        throw error
+    }
+}
 
 internal suspend fun generateLocalStudioVideo(
     context: Context,
     prompt: String,
     apiKey: String,
     model: String,
-    duration: Int
+    duration: Int,
+    onProgress: (String) -> Unit
 ): File = withContext(Dispatchers.IO) {
     val encoded = URLEncoder.encode(prompt, "UTF-8")
-    val endpoint = URL("https://gen.pollinations.ai/video/$encoded?model=$model&duration=$duration")
-    val connection = (endpoint.openConnection() as HttpURLConnection).apply {
+    val endpoint = URL("$POLLINATIONS_BASE/video/$encoded?model=${URLEncoder.encode(model, "UTF-8")}&duration=$duration")
+    val submit = (endpoint.openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
-        readTimeout = 300000
+        readTimeout = 60000
         requestMethod = "GET"
         setRequestProperty("Authorization", "Bearer $apiKey")
-        setRequestProperty("Accept", "video/mp4")
-        setRequestProperty("User-Agent", "LocalStudioAndroid/0.6")
+        setRequestProperty("Accept", "video/mp4, application/json")
+        setRequestProperty("Prefer", "respond-async")
+        setRequestProperty("User-Agent", "VeloraAndroid/1.0")
     }
+
     try {
-        val status = connection.responseCode
-        if (status !in 200..299) {
-            val detail = (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(500) }
-            val message = when (status) {
-                401, 403 -> "Ключ API недействителен или не имеет доступа. Проверь ключ Pollinations."
-                402 -> "Недостаточно баланса или модель требует оплату. Проверь тариф и баланс Pollinations."
-                429 -> "Слишком много запросов. Подожди и попробуй снова."
-                in 500..599 -> "Сервис видео временно недоступен (HTTP $status)."
-                else -> "Ошибка видео API HTTP $status: $detail"
+        val submitStatus = submit.responseCode
+        if (submitStatus == HttpURLConnection.HTTP_OK) {
+            // Cached generations may be returned immediately as an MP4.
+            return@withContext saveVideo(context, submit)
+        }
+        if (submitStatus != 202) {
+            throw IllegalStateException(apiError(submitStatus, readError(submit)))
+        }
+
+        val jobId = JSONObject(submit.inputStream.bufferedReader().use { it.readText() }).optString("id")
+        if (jobId.isBlank() || jobId == "null") {
+            throw IllegalStateException("Pollinations вернул ответ 202 без идентификатора задания.")
+        }
+
+        withContext(Dispatchers.Main) { onProgress("Задание принято. Жду завершения генерации…") }
+        val statusUrl = URL("$POLLINATIONS_BASE/v1/jobs/$jobId")
+        var completed = false
+        var failedMessage: String? = null
+
+        // Jobs are asynchronous; poll every five seconds for up to 30 minutes.
+        repeat(360) { attempt ->
+            Thread.sleep(5000)
+            val statusConnection = (statusUrl.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20000
+                readTimeout = 30000
+                requestMethod = "GET"
+                setRequestProperty("Authorization", "Bearer $apiKey")
+                setRequestProperty("Accept", "application/json")
             }
-            throw IllegalStateException(message)
+            try {
+                val code = statusConnection.responseCode
+                if (code !in 200..299) {
+                    throw IllegalStateException(apiError(code, readError(statusConnection)))
+                }
+                val job = JSONObject(statusConnection.inputStream.bufferedReader().use { it.readText() })
+                when (job.optString("status").lowercase()) {
+                    "succeeded" -> {
+                        completed = true
+                        withContext(Dispatchers.Main) { onProgress("Видео готово. Загружаю MP4 на телефон…") }
+                        return@repeat
+                    }
+                    "failed", "cancelled", "canceled" -> {
+                        failedMessage = job.optString("error").ifBlank { "Задание завершилось с ошибкой на стороне модели." }
+                        return@repeat
+                    }
+                    else -> {
+                        val elapsed = (attempt + 1) * 5
+                        withContext(Dispatchers.Main) { onProgress("Видео генерируется… Прошло ${elapsed / 60} мин. ${elapsed % 60} сек.") }
+                    }
+                }
+            } finally { statusConnection.disconnect() }
+            if (completed || failedMessage != null) return@repeat
         }
-        val folder = File(context.filesDir, "gallery").apply { mkdirs() }
-        val output = File(folder, "localstudio_video_${System.currentTimeMillis()}.mp4")
-        connection.inputStream.use { input -> output.outputStream().use { out -> input.copyTo(out) } }
-        if (output.length() < 1024) {
-            output.delete()
-            throw IllegalStateException("Сервис вернул пустой или слишком маленький видеофайл.")
+
+        if (failedMessage != null) throw IllegalStateException(failedMessage!!)
+        if (!completed) throw IllegalStateException("Генерация не завершилась за 30 минут. Задание могло продолжиться на стороне сервиса; проверь историю Pollinations перед повторным запуском.")
+
+        val resultUrl = URL("$POLLINATIONS_BASE/v1/jobs/$jobId/result")
+        val download = (resultUrl.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 30000
+            readTimeout = 300000
+            requestMethod = "GET"
+            setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("Accept", "video/mp4")
         }
-        output
-    } finally { connection.disconnect() }
+        try {
+            val code = download.responseCode
+            if (code !in 200..299) throw IllegalStateException(apiError(code, readError(download)))
+            saveVideo(context, download)
+        } finally { download.disconnect() }
+    } finally { submit.disconnect() }
 }
 
 @Composable
@@ -84,7 +169,7 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                     Spacer(Modifier.width(8.dp))
                     Text("AI-видеостудия", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                 }
-                Text("Создание коротких MP4-клипов по текстовому описанию. Видео генерируется внешней моделью Pollinations; стоимость зависит от модели и длительности.", style = MaterialTheme.typography.bodySmall)
+                Text("Создание MP4-клипов по описанию. Долгие запросы выполняются в фоновом задании Pollinations: приложение проверяет статус и скачивает видео после завершения.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it.trim() },
@@ -94,7 +179,7 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation()
                 )
-                Text("Ключ используется только в этой сессии и не сохраняется приложением. Получить его можно в кабинете Pollinations.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                Text("Ключ используется только в этой сессии и не сохраняется приложением. Для видеомоделей нужен секретный ключ sk_; генерация может списывать баланс.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
@@ -120,7 +205,7 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                         result = null
                         scope.launch {
                             try {
-                                val file = generateLocalStudioVideo(context, prompt.trim(), apiKey, model, duration)
+                                val file = generateLocalStudioVideo(context, prompt.trim(), apiKey, model, duration) { status = it }
                                 result = file
                                 status = "Видео готово и сохранено в локальную галерею."
                                 onGenerated()
