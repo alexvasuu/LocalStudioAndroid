@@ -34,7 +34,7 @@ private val hordeRequestMutex = Mutex()
 private const val HORDE_API_BASE = "https://aihorde.net/api"
 private const val HORDE_ANONYMOUS_KEY = "0000000000"
 private const val HORDE_CLIENT_AGENT = "LocalStudioAndroid:0.8:https://github.com/alexvasuu/LocalStudioAndroid"
-private const val HORDE_MAX_WAIT_MS = 20 * 60 * 1000L
+private const val HORDE_MAX_WAIT_MS = 5 * 60 * 1000L
 
 private fun hordeError(connection: HttpURLConnection, status: Int): String {
     val body = try {
