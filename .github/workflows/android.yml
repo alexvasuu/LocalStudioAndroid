@@ -37,11 +37,8 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Publish APK as a direct download
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: android-latest
-          name: Local Studio — последняя APK
-          body: Автоматическая последняя сборка Local Studio. Скачивайте файл .apk напрямую — архив распаковывать не нужно.
-          files: app/build/outputs/apk/debug/*.apk
-          make_latest: true
-          fail_on_unmatched_files: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload android-latest app/build/outputs/apk/debug/*.apk --clobber
+          gh release edit android-latest --title "Local Studio — последняя APK" --notes "Автоматическая последняя сборка Local Studio. Скачивайте файл .apk напрямую — архив распаковывать не нужно."
