@@ -30,63 +30,162 @@ import java.net.URL
 import java.net.URLEncoder
 import kotlin.random.Random
 
-private val pollinationsRequestMutex = Mutex()
-private const val POLLINATIONS_MIN_INTERVAL_MS = 46000L
-private const val POLLINATIONS_LAST_REQUEST_KEY = "pollinations_last_request_at"
+private val hordeRequestMutex = Mutex()
+private const val HORDE_API_BASE = "https://aihorde.net/api"
+private const val HORDE_ANONYMOUS_KEY = "0000000000"
+private const val HORDE_CLIENT_AGENT = "LocalStudioAndroid:0.8:https://github.com/alexvasuu/LocalStudioAndroid"
+private const val HORDE_MAX_WAIT_MS = 20 * 60 * 1000L
 
-internal suspend fun requestLocalStudioImage(context: Context, prompt: String, width: Int, height: Int, seed: Long = System.currentTimeMillis()): File = pollinationsRequestMutex.withLock {
-    withContext(Dispatchers.IO) {
-    // Keep the anonymous per-IP cooldown across app restarts, not just in process memory.
-    val prefs = context.getSharedPreferences("local_studio", Context.MODE_PRIVATE)
-    val now = System.currentTimeMillis()
-    val lastRequestAt = prefs.getLong(POLLINATIONS_LAST_REQUEST_KEY, 0L)
-    val remaining = if (lastRequestAt > 0L) {
-        (POLLINATIONS_MIN_INTERVAL_MS - (now - lastRequestAt)).coerceIn(0L, POLLINATIONS_MIN_INTERVAL_MS)
-    } else 0L
-    if (remaining > 0L) delay(remaining)
-    prefs.edit().putLong(POLLINATIONS_LAST_REQUEST_KEY, System.currentTimeMillis()).apply()
-    val encoded = URLEncoder.encode(prompt, "UTF-8").replace("+", "%20")
-    // Classic free Pollinations endpoint: one image per ~45 seconds per IP; no API key.
-    val endpoint = URL("https://image.pollinations.ai/prompt/$encoded?width=$width&height=$height&seed=$seed&nologo=true")
-    val connection = (endpoint.openConnection() as HttpURLConnection).apply {
+private fun hordeError(connection: HttpURLConnection, status: Int): String {
+    val body = try {
+        (if (status >= 400) connection.errorStream else connection.inputStream)
+            ?.bufferedReader()?.use { it.readText().take(500) }.orEmpty()
+    } catch (_: Exception) { "" }
+    val detail = try {
+        val json = org.json.JSONObject(body)
+        json.optString("message").ifBlank { json.optString("error").ifBlank { body } }
+    } catch (_: Exception) { body }
+    return when (status) {
+        401, 403 -> "AI Horde отклонил анонимный доступ (HTTP $status). $detail"
+        429 -> "В общей анонимной очереди AI Horde сейчас слишком много запросов. Подожди и попробуй снова. $detail"
+        in 500..599 -> "AI Horde временно недоступен (HTTP $status). $detail"
+        else -> "AI Horde вернул HTTP $status. $detail"
+    }
+}
+
+private fun hordeConnection(url: String, method: String = "GET"): HttpURLConnection =
+    (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
-        readTimeout = 180000
-        requestMethod = "GET"
-        setRequestProperty("Accept", "image/*")
-        setRequestProperty("User-Agent", "LocalStudioAndroid/0.8")
+        readTimeout = 45000
+        requestMethod = method
+        setRequestProperty("apikey", HORDE_ANONYMOUS_KEY)
+        setRequestProperty("Client-Agent", HORDE_CLIENT_AGENT)
+        setRequestProperty("Accept", "application/json")
         instanceFollowRedirects = true
     }
-    try {
-        val status = connection.responseCode
-        val contentType = connection.contentType.orEmpty().substringBefore(";").trim().lowercase()
-        if (status !in 200..299) {
-            val retryAfter = connection.getHeaderField("Retry-After")
-            val detail = try {
-                (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(350) }
-            } catch (_: Exception) { "" }
-            val wait = if (retryAfter.isNullOrBlank()) "" else "Повтори через $retryAfter сек. "
-            val message = when (status) {
-                402 -> "Бесплатный лимит Pollinations исчерпан. $wait$detail"
-                429 -> "Слишком много запросов. $wait$detail"
-                in 500..599 -> "Pollinations временно недоступен (HTTP $status). $detail"
-                else -> "Pollinations вернул HTTP $status. $detail"
+
+internal suspend fun requestLocalStudioImage(
+    context: Context,
+    prompt: String,
+    width: Int,
+    height: Int,
+    seed: Long = System.currentTimeMillis()
+): File = hordeRequestMutex.withLock {
+    withContext(Dispatchers.IO) {
+        val safeWidth = (width / 64).coerceIn(4, 16) * 64
+        val safeHeight = (height / 64).coerceIn(4, 16) * 64
+        val params = org.json.JSONObject()
+            .put("width", safeWidth)
+            .put("height", safeHeight)
+            .put("steps", 20)
+            .put("n", 1)
+            .put("cfg_scale", 7.0)
+            .put("seed", seed.toString())
+            .put("sampler_name", "k_euler")
+            .put("karras", true)
+        val payload = org.json.JSONObject()
+            .put("prompt", prompt)
+            .put("params", params)
+            .put("nsfw", true)
+            .put("censor_nsfw", false)
+            .put("trusted_workers", false)
+            .put("r2", true)
+            .put("dry_run", false)
+
+        val submit = hordeConnection("$HORDE_API_BASE/v2/generate/async", "POST").apply {
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        val requestId: String
+        try {
+            submit.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val status = submit.responseCode
+            if (status !in 200..299) throw IllegalStateException(hordeError(submit, status))
+            val response = org.json.JSONObject(submit.inputStream.bufferedReader().use { it.readText() })
+            requestId = response.optString("id")
+            if (requestId.isBlank()) {
+                throw IllegalStateException("AI Horde принял запрос без ID задания: ${response.optString("message")}")
             }
-            throw IllegalStateException(message)
+        } finally {
+            submit.disconnect()
         }
-        if (!contentType.startsWith("image/")) {
-            val body = try { connection.inputStream.bufferedReader().use { it.readText().take(350) } } catch (_: Exception) { "" }
-            throw IllegalStateException("Вместо изображения сервис вернул $contentType (HTTP $status). ${body.ifBlank { "Проверь лимит бесплатных запросов и доступность Pollinations." }}")
+
+        val startedAt = System.currentTimeMillis()
+        var completed = false
+        var lastQueueMessage = ""
+        while (!completed) {
+            if (System.currentTimeMillis() - startedAt > HORDE_MAX_WAIT_MS) {
+                try { hordeConnection("$HORDE_API_BASE/v2/generate/status/$requestId", "DELETE").apply { responseCode; disconnect() } } catch (_: Exception) {}
+                throw IllegalStateException("AI Horde поставил запрос в очередь, но не успел выдать фото за 20 минут. Попробуй позже.")
+            }
+            delay(2000)
+            val check = hordeConnection("$HORDE_API_BASE/v2/generate/check/$requestId")
+            try {
+                val status = check.responseCode
+                if (status !in 200..299) throw IllegalStateException(hordeError(check, status))
+                val state = org.json.JSONObject(check.inputStream.bufferedReader().use { it.readText() })
+                if (state.optBoolean("faulted")) {
+                    throw IllegalStateException("AI Horde не смог выполнить задание. Попробуй ещё раз или позже.")
+                }
+                completed = state.optBoolean("done")
+                val waiting = state.optInt("waiting", 0)
+                val processing = state.optInt("processing", 0)
+                val finished = state.optInt("finished", 0)
+                lastQueueMessage = "Очередь AI Horde: ожидание $waiting, выполняется $processing, готово $finished."
+            } finally {
+                check.disconnect()
+            }
         }
-        val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
-            ?: throw IllegalStateException("Ответ помечен как $contentType, но изображение повреждено или не поддерживается.")
-        val folder = File(context.filesDir, "gallery").apply { mkdirs() }
-        val output = File(folder, "localstudio_${System.currentTimeMillis()}.jpg")
-        output.outputStream().use { stream ->
-            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) throw IllegalStateException("Не удалось сохранить файл.")
+
+        val resultConnection = hordeConnection("$HORDE_API_BASE/v2/generate/status/$requestId")
+        val imageUrl: String
+        try {
+            val status = resultConnection.responseCode
+            if (status !in 200..299) throw IllegalStateException(hordeError(resultConnection, status))
+            val result = org.json.JSONObject(resultConnection.inputStream.bufferedReader().use { it.readText() })
+            if (result.optBoolean("faulted")) {
+                throw IllegalStateException("AI Horde завершил задание с ошибкой. ${result.optString("message")}")
+            }
+            val generations = result.optJSONArray("generations")
+                ?: throw IllegalStateException("AI Horde завершил задание, но не вернул список изображений. $lastQueueMessage")
+            if (generations.length() == 0) {
+                throw IllegalStateException("AI Horde не вернул готовое изображение. $lastQueueMessage")
+            }
+            imageUrl = generations.getJSONObject(0).optString("img")
+            if (imageUrl.isBlank()) throw IllegalStateException("AI Horde вернул пустую ссылку на изображение.")
+        } finally {
+            resultConnection.disconnect()
         }
-        bitmap.recycle()
-        output
-    } finally { connection.disconnect() }
+
+        val imageConnection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 30000
+            readTimeout = 90000
+            requestMethod = "GET"
+            setRequestProperty("Accept", "image/*")
+            instanceFollowRedirects = true
+        }
+        try {
+            val status = imageConnection.responseCode
+            val contentType = imageConnection.contentType.orEmpty().substringBefore(";").trim().lowercase()
+            if (status !in 200..299) throw IllegalStateException("Не удалось скачать изображение с AI Horde (HTTP $status).")
+            if (!contentType.startsWith("image/")) {
+                throw IllegalStateException("AI Horde вернул файл неподдерживаемого типа: $contentType.")
+            }
+            val bitmap = imageConnection.inputStream.use { BitmapFactory.decodeStream(it) }
+                ?: throw IllegalStateException("AI Horde вернул повреждённое изображение.")
+            val folder = File(context.filesDir, "gallery").apply { mkdirs() }
+            val output = File(folder, "localstudio_${System.currentTimeMillis()}.jpg")
+            output.outputStream().use { stream ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
+                    bitmap.recycle()
+                    throw IllegalStateException("Не удалось сохранить изображение в галерею.")
+                }
+            }
+            bitmap.recycle()
+            output
+        } finally {
+            imageConnection.disconnect()
+        }
     }
 }
 
@@ -195,7 +294,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(14.dp)) {
                 Text("Бесплатный режим", fontWeight = FontWeight.Bold)
-                Text("Нужен интернет. Текст запроса отправляется внешнему сервису Pollinations. Бесплатный классический режим ограничен примерно одним изображением за 45 секунд и размером до 768 px; стабильность не гарантируется. Файлы результата хранятся на телефоне.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Нужен интернет. Запрос отправляется в публичную очередь AI Horde. Анонимные запросы бесплатны, но имеют низкий приоритет и могут долго ожидать свободного генератора. Файлы результата хранятся на телефоне.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
