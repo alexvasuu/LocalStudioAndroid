@@ -103,13 +103,13 @@ private suspend fun makeCompanionPhoto(context: Context, prompt: String): File =
 internal fun CompanionChatScreen(context: Context, characters: List<Character>, onGenerated: () -> Unit) {
     val prefs = remember { context.getSharedPreferences("local_studio", Context.MODE_PRIVATE) }
     var selected by remember(characters) { mutableStateOf(characters.firstOrNull()?.name.orEmpty()) }
-    var apiKey by remember { mutableStateOf("") }
+    val apiKey = ""
     var draft by remember { mutableStateOf("") }
     var autoPhoto by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var videoForIndex by remember { mutableIntStateOf(-1) }
-    var videoApiKey by remember { mutableStateOf("") }
+    val videoApiKey = ""
     val scope = rememberCoroutineScope()
     val character = characters.firstOrNull { it.name == selected }
     val historyKey = "companion_chat_" + selected.hashCode()
@@ -153,12 +153,12 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                 }
                 TextButton(onClick = { messages = emptyList(); persist(emptyList()) }, enabled = messages.isNotEmpty()) { Text("Очистить") }
             }
-            if (apiKey.isBlank()) {
-                OutlinedTextField(apiKey, { apiKey = it.trim() }, modifier = Modifier.fillMaxWidth(), label = { Text("Pollinations API-ключ (sk_…)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                Text("Для ИИ-чата нужен отдельный API-ключ Pollinations. Бесплатные модели могут требовать доступный Quest-баланс; платное пополнение не обязательно для фото, но доступность чата зависит от условий аккаунта. Ключ хранится только в этой сессии.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Режим без API-ключей", fontWeight = FontWeight.SemiBold)
+                    Text("Автофото работает через бесплатный генератор без ключа. ИИ-чат и генерация видео временно отключены: доступные публичные провайдеры требуют авторизацию, а встраивать чужие секретные ключи в APK небезопасно.", style = MaterialTheme.typography.bodySmall)
+                }
             }
-            OutlinedTextField(videoApiKey, { videoApiKey = it.trim() }, modifier = Modifier.fillMaxWidth(), label = { Text("Бесплатный Zhipu API Key для видео") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-            Text("Отдельный ключ для CogVideoX-Flash. Не использует баланс Pollinations.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(checked = autoPhoto, onCheckedChange = { autoPhoto = it })
                 Column(Modifier.weight(1f)) {
