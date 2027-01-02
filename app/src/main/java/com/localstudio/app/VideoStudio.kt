@@ -145,7 +145,7 @@ internal suspend fun generateLocalStudioVideo(
 internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenerated: () -> Unit) {
     val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf(initialPrompt) }
-    var apiKey by remember { mutableStateOf("") }
+    val apiKey = ""
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<File?>(null) }
@@ -157,17 +157,7 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                     Spacer(Modifier.width(8.dp))
                     Text("AI-видеостудия", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                 }
-                Text("CogVideoX-Flash от Zhipu. Запрос отправляется напрямую в асинхронный API; после завершения MP4 скачивается в галерею. Нужен API-ключ, доступность бесплатного режима зависит от аккаунта и квот.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it.trim() },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Zhipu API Key") },
-                    placeholder = { Text("Вставь ключ из BigModel") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation()
-                )
-                Text("CogVideoX-Flash публично указывается как модель с нулевой ценой, но Zhipu может ограничивать доступ по аккаунту или квотам. Не пополняй баланс ради обхода ошибки 402 — приложение не переключается на платные модели.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                Text("Генерация видео временно отключена в режиме без API-ключей. На данный момент проверенного бесплатного видеопровайдера, который принимает запросы без авторизации и не требует платного баланса, нет. Секретные ключи в APK добавлять небезопасно.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
@@ -192,13 +182,13 @@ internal fun VideoStudioScreen(context: Context, initialPrompt: String, onGenera
                             } finally { running = false }
                         }
                     },
-                    enabled = !running && apiKey.isNotBlank() && prompt.isNotBlank(),
+                    enabled = false,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Default.Movie, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (running) "Генерирую видео…" else "Создать бесплатное видео")
+                    Text("Видео временно недоступно без ключа")
                 }
                 if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 result?.let { file ->
