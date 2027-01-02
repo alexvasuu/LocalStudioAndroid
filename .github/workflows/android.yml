@@ -24,16 +24,22 @@ jobs:
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-      - name: AI Horde API heartbeat
+      - name: Pollinations Classic image generation smoke test
         shell: bash
         run: |
-          code=$(curl -sS --max-time 30 -o /tmp/horde-heartbeat.out -w '%{http_code}' https://aihorde.net/api/v2/status/heartbeat)
-          echo "AI Horde heartbeat: HTTP $code"
+          code=$(curl -sS --location --max-time 180 -o /tmp/localstudio-smoke.jpg -w '%{http_code}' 'https://image.pollinations.ai/prompt/LocalStudio%20smoke%20test%20blue%20flower?width=256&height=256&seed=84271&nologo=true')
+          echo "Pollinations image generation: HTTP $code"
           if [[ "$code" != "200" ]]; then
-            cat /tmp/horde-heartbeat.out || true
+            cat /tmp/localstudio-smoke.jpg 2>/dev/null || true
             exit 1
           fi
-          cat /tmp/horde-heartbeat.out
+          mime=$(file --brief --mime-type /tmp/localstudio-smoke.jpg)
+          echo "Generated content type: $mime"
+          if [[ "$mime" != image/* ]]; then
+            echo "Pollinations did not return an image."
+            exit 1
+          fi
+          test "$(stat -c%s /tmp/localstudio-smoke.jpg)" -gt 1024
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Publish APK as a direct download
