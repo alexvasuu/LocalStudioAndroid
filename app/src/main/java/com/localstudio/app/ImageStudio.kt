@@ -30,39 +30,10 @@ import java.net.URL
 import java.net.URLEncoder
 import kotlin.random.Random
 
-private val hordeRequestMutex = Mutex()
-private const val HORDE_API_BASE = "https://aihorde.net/api"
-private const val HORDE_ANONYMOUS_KEY = "0000000000"
-private const val HORDE_CLIENT_AGENT = "LocalStudioAndroid:0.8:https://github.com/alexvasuu/LocalStudioAndroid"
-private const val HORDE_MAX_WAIT_MS = 5 * 60 * 1000L
-
-private fun hordeError(connection: HttpURLConnection, status: Int): String {
-    val body = try {
-        (if (status >= 400) connection.errorStream else connection.inputStream)
-            ?.bufferedReader()?.use { it.readText().take(500) }.orEmpty()
-    } catch (_: Exception) { "" }
-    val detail = try {
-        val json = org.json.JSONObject(body)
-        json.optString("message").ifBlank { json.optString("error").ifBlank { body } }
-    } catch (_: Exception) { body }
-    return when (status) {
-        401, 403 -> "AI Horde отклонил анонимный доступ (HTTP $status). $detail"
-        429 -> "В общей анонимной очереди AI Horde сейчас слишком много запросов. Подожди и попробуй снова. $detail"
-        in 500..599 -> "AI Horde временно недоступен (HTTP $status). $detail"
-        else -> "AI Horde вернул HTTP $status. $detail"
-    }
-}
-
-private fun hordeConnection(url: String, method: String = "GET"): HttpURLConnection =
-    (URL(url).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 30000
-        readTimeout = 45000
-        requestMethod = method
-        setRequestProperty("apikey", HORDE_ANONYMOUS_KEY)
-        setRequestProperty("Client-Agent", HORDE_CLIENT_AGENT)
-        setRequestProperty("Accept", "application/json")
-        instanceFollowRedirects = true
-    }
+private val pollinationsRequestMutex = Mutex()
+private var lastPollinationsRequestAt = 0L
+private const val POLLINATIONS_CLASSIC_BASE = "https://image.pollinations.ai/prompt/"
+private const val POLLINATIONS_MIN_INTERVAL_MS = 45_000L
 
 internal suspend fun requestLocalStudioImage(
     context: Context,
@@ -71,122 +42,65 @@ internal suspend fun requestLocalStudioImage(
     height: Int,
     seed: Long = System.currentTimeMillis(),
     onProgress: (String) -> Unit = {}
-): File = hordeRequestMutex.withLock {
+): File = pollinationsRequestMutex.withLock {
     withContext(Dispatchers.IO) {
-        val safeWidth = (width / 64).coerceIn(4, 8) * 64
-        val safeHeight = (height / 64).coerceIn(4, 8) * 64
-        val params = org.json.JSONObject()
-            .put("width", safeWidth)
-            .put("height", safeHeight)
-            .put("steps", 15)
-            .put("n", 1)
-            .put("cfg_scale", 7.0)
-            .put("seed", seed.toString())
-            .put("sampler_name", "k_euler")
-            .put("karras", true)
-        val payload = org.json.JSONObject()
-            .put("prompt", prompt)
-            .put("params", params)
-            .put("nsfw", true)
-            .put("censor_nsfw", false)
-            .put("trusted_workers", false)
-            .put("r2", true)
-            .put("dry_run", false)
-
-        val submit = hordeConnection("$HORDE_API_BASE/v2/generate/async", "POST").apply {
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        }
-        val requestId: String
-        try {
-            submit.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-            val status = submit.responseCode
-            if (status !in 200..299) throw IllegalStateException(hordeError(submit, status))
-            val response = org.json.JSONObject(submit.inputStream.bufferedReader().use { it.readText() })
-            requestId = response.optString("id")
-            if (requestId.isBlank()) {
-                throw IllegalStateException("AI Horde принял запрос без ID задания: ${response.optString("message")}")
-            }
-        } finally {
-            submit.disconnect()
+        val elapsed = System.currentTimeMillis() - lastPollinationsRequestAt
+        val waitMs = (POLLINATIONS_MIN_INTERVAL_MS - elapsed).coerceAtLeast(0L)
+        if (waitMs > 0L) {
+            onProgress("Бесплатный интервал Pollinations: осталось ${(waitMs + 999) / 1000} сек.")
+            delay(waitMs)
         }
 
-        val startedAt = System.currentTimeMillis()
-        var completed = false
-        var lastQueueMessage = ""
-        while (!completed) {
-            if (System.currentTimeMillis() - startedAt > HORDE_MAX_WAIT_MS) {
-                try { hordeConnection("$HORDE_API_BASE/v2/generate/status/$requestId", "DELETE").apply { responseCode; disconnect() } } catch (_: Exception) {}
-                throw IllegalStateException("AI Horde не выдал фото за 5 минут. Вероятно, сейчас нет свободных бесплатных генераторов. Попробуй позже.")
-            }
-            delay(2000)
-            val check = hordeConnection("$HORDE_API_BASE/v2/generate/check/$requestId")
-            try {
-                val status = check.responseCode
-                if (status !in 200..299) throw IllegalStateException(hordeError(check, status))
-                val state = org.json.JSONObject(check.inputStream.bufferedReader().use { it.readText() })
-                if (state.optBoolean("faulted")) {
-                    throw IllegalStateException("AI Horde не смог выполнить задание. Попробуй ещё раз или позже.")
-                }
-                completed = state.optBoolean("done")
-                val waiting = state.optInt("waiting", 0)
-                val processing = state.optInt("processing", 0)
-                val finished = state.optInt("finished", 0)
-                lastQueueMessage = "Очередь AI Horde: ожидание $waiting, выполняется $processing, готово $finished."
-                onProgress(lastQueueMessage)
-            } finally {
-                check.disconnect()
-            }
-        }
-
-        val resultConnection = hordeConnection("$HORDE_API_BASE/v2/generate/status/$requestId")
-        val imageUrl: String
-        try {
-            val status = resultConnection.responseCode
-            if (status !in 200..299) throw IllegalStateException(hordeError(resultConnection, status))
-            val result = org.json.JSONObject(resultConnection.inputStream.bufferedReader().use { it.readText() })
-            if (result.optBoolean("faulted")) {
-                throw IllegalStateException("AI Horde завершил задание с ошибкой. ${result.optString("message")}")
-            }
-            val generations = result.optJSONArray("generations")
-                ?: throw IllegalStateException("AI Horde завершил задание, но не вернул список изображений. $lastQueueMessage")
-            if (generations.length() == 0) {
-                throw IllegalStateException("AI Horde не вернул готовое изображение. $lastQueueMessage")
-            }
-            imageUrl = generations.getJSONObject(0).optString("img")
-            if (imageUrl.isBlank()) throw IllegalStateException("AI Horde вернул пустую ссылку на изображение.")
-        } finally {
-            resultConnection.disconnect()
-        }
-
-        val imageConnection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+        val safeWidth = width.coerceIn(256, 768)
+        val safeHeight = height.coerceIn(256, 768)
+        val encodedPrompt = URLEncoder.encode(prompt, "UTF-8").replace("+", "%20")
+        val imageUrl = "$POLLINATIONS_CLASSIC_BASE$encodedPrompt?width=$safeWidth&height=$safeHeight&seed=$seed&nologo=true"
+        onProgress("Отправляю запрос в бесплатный генератор Pollinations…")
+        val connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = 30000
-            readTimeout = 90000
+            readTimeout = 120000
             requestMethod = "GET"
             setRequestProperty("Accept", "image/*")
+            setRequestProperty("User-Agent", "LocalStudioAndroid/0.8")
             instanceFollowRedirects = true
         }
         try {
-            val status = imageConnection.responseCode
-            val contentType = imageConnection.contentType.orEmpty().substringBefore(";").trim().lowercase()
-            if (status !in 200..299) throw IllegalStateException("Не удалось скачать изображение с AI Horde (HTTP $status).")
-            if (!contentType.startsWith("image/")) {
-                throw IllegalStateException("AI Horde вернул файл неподдерживаемого типа: $contentType.")
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val detail = try { (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText().take(400) } } catch (_: Exception) { "" }
+                val message = when (status) {
+                    401, 403 -> "Бесплатный генератор отклонил запрос (HTTP $status)."
+                    429 -> "Достигнут лимит бесплатной генерации Pollinations. Подожди не менее 45 секунд и попробуй снова."
+                    in 500..599 -> "Pollinations временно недоступен (HTTP $status). Попробуй позже."
+                    else -> "Pollinations вернул HTTP $status. $detail"
+                }
+                throw IllegalStateException(message)
             }
-            val bitmap = imageConnection.inputStream.use { BitmapFactory.decodeStream(it) }
-                ?: throw IllegalStateException("AI Horde вернул повреждённое изображение.")
+            lastPollinationsRequestAt = System.currentTimeMillis()
+            val contentType = connection.contentType.orEmpty().substringBefore(";").trim().lowercase()
+            if (!contentType.startsWith("image/")) {
+                throw IllegalStateException("Генератор вернул не изображение (тип: ${contentType.ifBlank { "не указан" }}).")
+            }
+            onProgress("Фото получено. Проверяю и сохраняю…")
+            val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                ?: throw IllegalStateException("Pollinations вернул повреждённое изображение.")
             val folder = File(context.filesDir, "gallery").apply { mkdirs() }
             val output = File(folder, "localstudio_${System.currentTimeMillis()}.jpg")
-            output.outputStream().use { stream ->
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
-                    bitmap.recycle()
-                    throw IllegalStateException("Не удалось сохранить изображение в галерею.")
+            try {
+                output.outputStream().use { stream ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
+                        throw IllegalStateException("Не удалось сохранить изображение в галерею.")
+                    }
                 }
+            } catch (error: Exception) {
+                output.delete()
+                throw error
+            } finally {
+                bitmap.recycle()
             }
-            bitmap.recycle()
             output
         } finally {
-            imageConnection.disconnect()
+            connection.disconnect()
         }
     }
 }
