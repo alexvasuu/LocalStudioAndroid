@@ -155,7 +155,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
             }
             if (apiKey.isBlank()) {
                 OutlinedTextField(apiKey, { apiKey = it.trim() }, modifier = Modifier.fillMaxWidth(), label = { Text("Pollinations API-ключ (sk_…)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                Text("Для ИИ-чата нужен API-ключ Pollinations. Бесплатные модели могут требовать доступный Quest-баланс; платное пополнение не обязательно для фото, но доступность чата зависит от условий аккаунта. Ключ хранится только в этой сессии.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                Text("Для ИИ-чата нужен отдельный API-ключ Pollinations. Бесплатные модели могут требовать доступный Quest-баланс; платное пополнение не обязательно для фото, но доступность чата зависит от условий аккаунта. Ключ хранится только в этой сессии.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             }
             OutlinedTextField(videoApiKey, { videoApiKey = it.trim() }, modifier = Modifier.fillMaxWidth(), label = { Text("Бесплатный Zhipu API Key для видео") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
             Text("Отдельный ключ для CogVideoX-Flash. Не использует баланс Pollinations.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
@@ -163,7 +163,7 @@ internal fun CompanionChatScreen(context: Context, characters: List<Character>, 
                 Switch(checked = autoPhoto, onCheckedChange = { autoPhoto = it })
                 Column(Modifier.weight(1f)) {
                     Text("Фото к каждому ответу", fontWeight = FontWeight.SemiBold)
-                    Text("Бесплатный классический режим, без API-ключа. Ограничение провайдера — примерно одно фото за 45 секунд на IP.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    Text("AI Horde, анонимный режим без API-ключа. Запросы бесплатны, но стоят в общей очереди с низким приоритетом.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 }
             }
             LazyColumn(
