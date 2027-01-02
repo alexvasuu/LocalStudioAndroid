@@ -69,7 +69,8 @@ internal suspend fun requestLocalStudioImage(
     prompt: String,
     width: Int,
     height: Int,
-    seed: Long = System.currentTimeMillis()
+    seed: Long = System.currentTimeMillis(),
+    onProgress: (String) -> Unit = {}
 ): File = hordeRequestMutex.withLock {
     withContext(Dispatchers.IO) {
         val safeWidth = (width / 64).coerceIn(4, 8) * 64
@@ -116,7 +117,7 @@ internal suspend fun requestLocalStudioImage(
         while (!completed) {
             if (System.currentTimeMillis() - startedAt > HORDE_MAX_WAIT_MS) {
                 try { hordeConnection("$HORDE_API_BASE/v2/generate/status/$requestId", "DELETE").apply { responseCode; disconnect() } } catch (_: Exception) {}
-                throw IllegalStateException("AI Horde поставил запрос в очередь, но не успел выдать фото за 20 минут. Попробуй позже.")
+                throw IllegalStateException("AI Horde не выдал фото за 5 минут. Вероятно, сейчас нет свободных бесплатных генераторов. Попробуй позже.")
             }
             delay(2000)
             val check = hordeConnection("$HORDE_API_BASE/v2/generate/check/$requestId")
@@ -132,6 +133,7 @@ internal suspend fun requestLocalStudioImage(
                 val processing = state.optInt("processing", 0)
                 val finished = state.optInt("finished", 0)
                 lastQueueMessage = "Очередь AI Horde: ожидание $waiting, выполняется $processing, готово $finished."
+                onProgress(lastQueueMessage)
             } finally {
                 check.disconnect()
             }
@@ -204,7 +206,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var previews by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
-    var imageCount by remember { mutableIntStateOf(4) }
+    var imageCount by remember { mutableIntStateOf(1) }
     var showPromptDetails by remember { mutableStateOf(false) }
     val size = when (aspect) {
         "Квадрат 1:1" -> 512 to 512
@@ -264,7 +266,7 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
                                 status = if (index == 0) "Генерирую фото 1 из $imageCount…" else "Соблюдаю бесплатный интервал сервиса перед фото ${index + 1} из $imageCount…"
 
                                 val variationPrompt = "$fullPrompt\nВАРИАНТ КАДРА ${index + 1}: сохрани все черты персонажа и требования сцены, измени только естественный ракурс камеры, небольшую вариацию позы и момент съёмки. Не меняй внешность, одежду или место."
-                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000))
+                                val file = requestLocalStudioImage(context, variationPrompt, size.first, size.second, System.currentTimeMillis() + Random.nextLong(1, 9000000)) { queue -> status = "Фото ${index + 1} из $imageCount. $queue" }
                                 val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
                                 if (bitmap != null) generated.add(bitmap)
                                 previews = generated.toList()
