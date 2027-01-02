@@ -72,12 +72,12 @@ internal suspend fun requestLocalStudioImage(
     seed: Long = System.currentTimeMillis()
 ): File = hordeRequestMutex.withLock {
     withContext(Dispatchers.IO) {
-        val safeWidth = (width / 64).coerceIn(4, 16) * 64
-        val safeHeight = (height / 64).coerceIn(4, 16) * 64
+        val safeWidth = (width / 64).coerceIn(4, 8) * 64
+        val safeHeight = (height / 64).coerceIn(4, 8) * 64
         val params = org.json.JSONObject()
             .put("width", safeWidth)
             .put("height", safeHeight)
-            .put("steps", 20)
+            .put("steps", 15)
             .put("n", 1)
             .put("cfg_scale", 7.0)
             .put("seed", seed.toString())
@@ -207,10 +207,10 @@ internal fun ImageStudioScreen(context: Context, characters: List<Character>, in
     var imageCount by remember { mutableIntStateOf(4) }
     var showPromptDetails by remember { mutableStateOf(false) }
     val size = when (aspect) {
-        "Квадрат 1:1" -> 768 to 768
-        "Пейзаж 4:3" -> 768 to 576
-        "Широкий 16:9" -> 768 to 432
-        else -> 576 to 768
+        "Квадрат 1:1" -> 512 to 512
+        "Пейзаж 4:3" -> 512 to 384
+        "Широкий 16:9" -> 512 to 320
+        else -> 448 to 576
     }
     val selectedCharacter = characters.firstOrNull { it.name == chosen }
     val fullPrompt = buildString {
